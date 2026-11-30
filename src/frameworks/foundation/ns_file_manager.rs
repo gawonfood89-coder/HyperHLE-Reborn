@@ -1198,18 +1198,29 @@ pub const CLASSES: ClassExports = objc_classes! {
     // Return dummy file system attributes
     let dict: id = msg_class![env; NSMutableDictionary dictionary];
 
-    let size_num: id = msg_class![env; NSNumber numberWithUnsignedLongLong:(1024 * 1024 * 1024 * 16_u64)];
-    // 16GB
+    // 옛 게임 중에는 intValue(32비트)로 값을 읽는 것이 있어서, 8GB/16GB처럼
+    // 2^32의 배수를 주면 하위 32비트가 0이 되어 "저장공간 0"으로 보인다.
+    // 그래서 32비트 부호 있는 정수에 들어가는 값(약 2GB)을 사용한다.
+    let size_num: id = msg_class![env; NSNumber numberWithUnsignedLongLong:(2_147_483_647_u64)];
+    // ~2GB
     let size_key = get_static_str(env, NSFileSystemSize);
     () = msg![env; dict setObject:size_num forKey:size_key];
 
-    let free_num: id = msg_class![env; NSNumber numberWithUnsignedLongLong:(1024 * 1024 * 1024 * 8_u64)];
-    // 8GB
+    let free_num: id = msg_class![env; NSNumber numberWithUnsignedLongLong:(2_000_000_000_u64)];
+    // ~2GB 여유
     let free_key = get_static_str(env, NSFileSystemFreeSize);
     () = msg![env; dict setObject:free_num forKey:free_key];
 
     let dict_imm = msg![env; dict copy];
     autorelease(env, dict_imm)
+}
+
+// iOS 2.x 시절의 구형 API. 이노티아 같은 옛 게임이 남은 저장공간을
+// 확인할 때 이 메서드를 쓴다. 구현이 없으면 nil이 반환되어 여유 공간이
+// 0으로 처리되므로, 최신 메서드에 위임한다.
+- (id)fileSystemAttributesAtPath:(id)path {
+    let error: MutPtr<id> = Ptr::null();
+    msg![env; this attributesOfFileSystemForPath:path error:error]
 }
 
 - (bool)setAttributes:(id)_attributes
