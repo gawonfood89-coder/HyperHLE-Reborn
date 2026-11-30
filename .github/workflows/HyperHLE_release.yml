@@ -278,15 +278,15 @@ jobs:
       uses: actions/cache@main
       with:  
         path: vendor/cmake  
-        key: cmake_3_31_6_linux  
+        key: cmake_3_29_8_linux  
 
     - if: ${{ steps.cache-cmake.outputs.cache-hit != 'true' }}  
       name: Download Cmake  
-      run: curl -L -O "https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-x86_64.tar.gz"  
+      run: curl -L -O "https://github.com/Kitware/CMake/releases/download/v3.29.8/cmake-3.29.8-linux-x86_64.tar.gz"  
 
     - if: ${{ steps.cache-cmake.outputs.cache-hit != 'true' }}  
       name: Extract Cmake  
-      run: tar xzvf "cmake-3.31.6-linux-x86_64.tar.gz" -C vendor && mv vendor/cmake-3.31.6-linux-x86_64 vendor/cmake  
+      run: tar xzvf "cmake-3.29.8-linux-x86_64.tar.gz" -C vendor && mv vendor/cmake-3.29.8-linux-x86_64 vendor/cmake  
 
     - name: Install AArch64 Android Rust toolchain  
       run: rustup target add aarch64-linux-android  
@@ -360,6 +360,17 @@ jobs:
         HYPERHLE_KEY_ALIAS: ${{ secrets.HYPERHLE_KEY_ALIAS }}
         ANDROID_NDK_ROOT: '/usr/local/lib/android/sdk/ndk/25.2.9519653'  
         CMAKE: ${{ github.workspace }}/vendor/cmake/bin/cmake  
+
+    - name: Debug - find SDL2 library files (only runs if build failed)
+      if: failure()
+      run: |
+        echo "=== libSDL2 files ==="
+        find target -name "libSDL2*" 2>/dev/null || true
+        echo "=== out/lib and out/lib64 ==="
+        ls -la target/aarch64-linux-android/release/build/sdl2-sys/*/out/lib 2>/dev/null || true
+        ls -la target/aarch64-linux-android/release/build/sdl2-sys/*/out/lib64 2>/dev/null || true
+        echo "=== cmake install log ==="
+        grep -rn "libSDL2" target/aarch64-linux-android/release/build/sdl2-sys/*/output 2>/dev/null | head -20 || true
 
     - name: Apply APK v3 key-rotation lineage (if configured)
       env:
