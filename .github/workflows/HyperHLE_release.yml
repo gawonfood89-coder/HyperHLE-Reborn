@@ -1,4 +1,4 @@
-name: Build HyperHLE
+ame: Build HyperHLE
 
 on:
   workflow_dispatch:
@@ -363,14 +363,39 @@ jobs:
 
     - name: Debug - find SDL2 library files (only runs if build failed)
       if: failure()
-      run: |
+      run: |       
         echo "=== libSDL2 files ==="
         find target -name "libSDL2*" 2>/dev/null || true
+
         echo "=== out/lib and out/lib64 ==="
         ls -la target/aarch64-linux-android/release/build/sdl2-sys/*/out/lib 2>/dev/null || true
         ls -la target/aarch64-linux-android/release/build/sdl2-sys/*/out/lib64 2>/dev/null || true
+
         echo "=== cmake install log ==="
         grep -rn "libSDL2" target/aarch64-linux-android/release/build/sdl2-sys/*/output 2>/dev/null | head -20 || true
+
+        echo "=== destination directory ==="
+        ls -ld target/aarch64-linux-android/release/deps || true
+
+        echo "=== destination file ==="
+        ls -lah target/aarch64-linux-android/release/deps/libSDL2.so || true
+
+        echo "=== copy test ==="
+        SRC=$(find target/aarch64-linux-android/release/build/sdl2-sys \
+          -path "*/out/lib/libSDL2.so" -type f -print -quit)
+
+        if [ -n "$SRC" ]; then
+          echo "SOURCE=$SRC"
+          if [ -d target/aarch64-linux-android/release/deps ]; then
+            cp -v "$SRC" target/aarch64-linux-android/release/deps/libSDL2.so
+            echo "COPY_EXIT_CODE=$?"
+          else
+            echo "DESTINATION_DIRECTORY_MISSING"
+          fi
+        else
+          echo "SOURCE_FILE_NOT_FOUND"
+        fi
+       
 
     - name: Apply APK v3 key-rotation lineage (if configured)
       env:
