@@ -396,6 +396,17 @@ jobs:
           echo "SOURCE_FILE_NOT_FOUND"
         fi
        
+    - name: Debug SDL2 build script
+      if: failure()
+      run: |
+        echo "=== matching build.rs ==="
+        find "$HOME/.cargo/git/checkouts" -path '*/sdl2-sys/build.rs' -print
+
+        echo "=== SDL2 copy code ==="
+        find "$HOME/.cargo/git/checkouts" -path '*/sdl2-sys/build.rs' -exec grep -n -C 12 'libSDL2.so' {} \; || true
+
+        echo "=== build.rs around line 475 ==="
+        find "$HOME/.cargo/git/checkouts" -path '*/sdl2-sys/build.rs' -exec sh -c 'echo "FILE=$1"; nl -ba "$1" | sed -n "450,490p"' _ {} \;
 
     - name: Apply APK v3 key-rotation lineage (if configured)
       env:
