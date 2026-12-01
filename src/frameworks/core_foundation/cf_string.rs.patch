@@ -1,0 +1,56 @@
+--- a/src/frameworks/core_foundation/cf_string.rs
++++ b/src/frameworks/core_foundation/cf_string.rs
+@@ -29,7 +29,8 @@
+ // String encodings
+ pub type CFStringEncoding = u32;
+ pub const kCFStringEncodingMacRoman: CFStringEncoding = 0;
+-pub const kCFStringEncodingNextStepLatin: CFStringEncoding = 0x422;
++pub const kCFStringEncodingNextStepLatin: CFStringEncoding = 0x0B01;
++pub const kCFStringEncodingDOSKorean: CFStringEncoding = 0x0422;
+ pub const kCFStringEncodingASCII: CFStringEncoding = 0x600;
+ pub const kCFStringEncodingUTF8: CFStringEncoding = 0x8000100;
+ pub const kCFStringEncodingUnicode: CFStringEncoding = 0x100;
+@@ -120,7 +121,8 @@
+         kCFStringEncodingUTF16BE => ns_string::NSUTF16BigEndianStringEncoding,
+         kCFStringEncodingUTF16LE => ns_string::NSUTF16LittleEndianStringEncoding,
+         kCFStringEncodingISOLatin1 => ns_string::NSISOLatin1StringEncoding,
+-        kCFStringEncodingNextStepLatin => ns_string::NSNextStepLatinStringEncoding,
++        kCFStringEncodingNextStepLatin => ns_string::NSNEXTSTEPStringEncoding,
++        kCFStringEncodingDOSKorean => ns_string::NSDOSKoreanStringEncoding,
+         kCFStringEncodingWindowsLatin1 => ns_string::NSWindowsCP1252StringEncoding,
+         kCFStringEncodingUTF32 => ns_string::NSUTF32StringEncoding,
+         kCFStringEncodingUTF32BE => ns_string::NSUTF32BigEndianStringEncoding,
+@@ -146,8 +148,9 @@
+         ns_string::NSUTF16BigEndianStringEncoding => kCFStringEncodingUTF16BE,
+         ns_string::NSUTF16LittleEndianStringEncoding => kCFStringEncodingUTF16LE,
+         ns_string::NSISOLatin1StringEncoding => kCFStringEncodingISOLatin1,
+-        ns_string::NSNextStepLatinStringEncoding => kCFStringEncodingNextStepLatin,
++        ns_string::NSNEXTSTEPStringEncoding => kCFStringEncodingNextStepLatin,
+         ns_string::NSNextStepLatinStringEncoding => kCFStringEncodingNextStepLatin,
++        ns_string::NSDOSKoreanStringEncoding => kCFStringEncodingDOSKorean,
+         ns_string::NSWindowsCP1252StringEncoding => kCFStringEncodingWindowsLatin1,
+         ns_string::NSUTF32StringEncoding => kCFStringEncodingUTF32,
+         ns_string::NSUTF32BigEndianStringEncoding => kCFStringEncodingUTF32BE,
+@@ -175,5 +178,6 @@
+             | kCFStringEncodingUTF32BE
+             | kCFStringEncodingUTF32LE
+             | kCFStringEncodingNextStepLatin
++            | kCFStringEncodingDOSKorean
+     )
+ }
+@@ -233,6 +237,7 @@
+         kCFStringEncodingUTF32LE => "utf-32le",
+         kCFStringEncodingISOLatin1 => "iso-8859-1",
+         kCFStringEncodingWindowsLatin1 => "windows-1252",
++        kCFStringEncodingDOSKorean => "windows-949",
+         kCFStringEncodingNextStepLatin => "x-nextstep",
+         _ => return nil,
+     };
+@@ -256,6 +261,7 @@
+         "iso-8859-1" | "iso_8859-1" | "latin1" | "iso-ir-100" | "l1" => kCFStringEncodingISOLatin1,
+         "windows-1252" | "cp1252" => kCFStringEncodingWindowsLatin1,
++        "windows-949" | "cp949" | "euc-kr" | "ks_c_5601-1987" => kCFStringEncodingDOSKorean,
+         "x-nextstep" => kCFStringEncodingNextStepLatin,
+         _ => u32::MAX,
+     }
+ }
