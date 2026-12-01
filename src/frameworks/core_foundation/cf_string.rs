@@ -33,7 +33,8 @@ pub type CFMutableStringRef = CFStringRef;
 // String encodings
 pub type CFStringEncoding = u32;
 pub const kCFStringEncodingMacRoman: CFStringEncoding = 0;
-pub const kCFStringEncodingNextStepLatin: CFStringEncoding = 0x422;
+pub const kCFStringEncodingNextStepLatin: CFStringEncoding = 0x0B01;
+pub const kCFStringEncodingDOSKorean: CFStringEncoding = 0x0422;
 pub const kCFStringEncodingASCII: CFStringEncoding = 0x600;
 pub const kCFStringEncodingUTF8: CFStringEncoding = 0x8000100;
 pub const kCFStringEncodingUnicode: CFStringEncoding = 0x100;
@@ -132,6 +133,7 @@ pub fn CFStringConvertEncodingToNSStringEncoding(
         kCFStringEncodingUTF16LE => ns_string::NSUTF16LittleEndianStringEncoding,
         kCFStringEncodingISOLatin1 => ns_string::NSISOLatin1StringEncoding,
         kCFStringEncodingNextStepLatin => ns_string::NSNextStepLatinStringEncoding,
+        kCFStringEncodingDOSKorean => ns_string::NSDOSKoreanStringEncoding,
         kCFStringEncodingWindowsLatin1 => ns_string::NSWindowsCP1252StringEncoding,
         kCFStringEncodingUTF32 => ns_string::NSUTF32StringEncoding,
         kCFStringEncodingUTF32BE => ns_string::NSUTF32BigEndianStringEncoding,
@@ -159,6 +161,7 @@ fn CFStringConvertNSStringEncodingToEncoding(
         ns_string::NSUTF16LittleEndianStringEncoding => kCFStringEncodingUTF16LE,
         ns_string::NSISOLatin1StringEncoding => kCFStringEncodingISOLatin1,
         ns_string::NSNextStepLatinStringEncoding => kCFStringEncodingNextStepLatin,
+        ns_string::NSDOSKoreanStringEncoding => kCFStringEncodingDOSKorean,
         ns_string::NSWindowsCP1252StringEncoding => kCFStringEncodingWindowsLatin1,
         ns_string::NSUTF32StringEncoding => kCFStringEncodingUTF32,
         ns_string::NSUTF32BigEndianStringEncoding => kCFStringEncodingUTF32BE,
@@ -189,6 +192,7 @@ fn CFStringIsEncodingAvailable(_env: &mut Environment, encoding: CFStringEncodin
             | kCFStringEncodingUTF32BE
             | kCFStringEncodingUTF32LE
             | kCFStringEncodingNextStepLatin
+            | kCFStringEncodingDOSKorean
     )
 }
 
@@ -251,6 +255,7 @@ fn CFStringConvertEncodingToIANACharSetName(
         kCFStringEncodingISOLatin1 => "iso-8859-1",
         kCFStringEncodingWindowsLatin1 => "windows-1252",
         kCFStringEncodingNextStepLatin => "x-nextstep",
+        kCFStringEncodingDOSKorean => "windows-949",
         _ => return nil,
     };
     ns_string::get_static_str(env, name)
@@ -274,6 +279,7 @@ fn CFStringConvertIANACharSetNameToEncoding(env: &mut Environment, name: CFStrin
         "iso-8859-1" | "iso_8859-1" | "latin1" | "iso-ir-100" | "l1" => kCFStringEncodingISOLatin1,
         "windows-1252" | "cp1252" => kCFStringEncodingWindowsLatin1,
         "x-nextstep" => kCFStringEncodingNextStepLatin,
+        "euc-kr" | "cp949" | "windows-949" | "uhc" | "ks_c_5601-1987" => kCFStringEncodingDOSKorean,
         _ => u32::MAX,
     }
 }
@@ -1011,6 +1017,10 @@ fn cf_string_bytes_for_encoding(
         }
         ns_string::NSUTF8StringEncoding | ns_string::NSWindowsCP1252StringEncoding => {
             rust_string.as_bytes().to_vec()
+        }
+        ns_string::NSDOSKoreanStringEncoding => {
+            let (cow, _, _) = encoding_rs::EUC_KR.encode(&rust_string);
+            cow.into_owned()
         }
         // (NSUnicodeStringEncoding == NSUTF16StringEncoding)
         ns_string::NSUTF16LittleEndianStringEncoding | ns_string::NSUTF16StringEncoding => {
