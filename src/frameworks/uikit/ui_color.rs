@@ -298,6 +298,22 @@ pub const CLASSES: ClassExports = objc_classes! {
     this
 }
 
+// Instance initializer counterpart to +colorWithPatternImage:. Older games
+// commonly use [[UIColor alloc] initWithPatternImage:] when assigning a
+// repeating image as a UIView background.
+- (id)initWithPatternImage:(id)image {
+    if image == nil {
+        let _: () = msg![env; this release];
+        return nil;
+    }
+    let transparent = cg_color::from_rgba(env, (0.0, 0.0, 0.0, 0.0));
+    retain(env, image);
+    let host = env.objc.borrow_mut::<UIColorHostObject>(this);
+    host.cg_color = transparent;
+    host.pattern_image = image;
+    this
+}
+
 - (id)initWithWhite:(CGFloat)w alpha:(CGFloat)a {
     let w = w.clamp(0.0, 1.0);
     let a = a.clamp(0.0, 1.0);
