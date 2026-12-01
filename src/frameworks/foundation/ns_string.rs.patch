@@ -1,0 +1,40 @@
+--- a/src/frameworks/foundation/ns_string.rs
++++ b/src/frameworks/foundation/ns_string.rs
+@@ -55,7 +55,8 @@
+ pub const NSISO2022JPStringEncoding: NSUInteger = 21;
+ pub const NSMacOSRomanStringEncoding: NSUInteger = 30;
+ pub const NSUTF16StringEncoding: NSUInteger = NSUnicodeStringEncoding;
+-pub const NSNextStepLatinStringEncoding: NSUInteger = 0x422;
++pub const NSNextStepLatinStringEncoding: NSUInteger = 0x80000B01;
++pub const NSDOSKoreanStringEncoding: NSUInteger = 0x80000422;
+ pub const NSUTF16BigEndianStringEncoding: NSUInteger = 0x90000100;
+ pub const NSUTF16LittleEndianStringEncoding: NSUInteger = 0x94000100;
+ pub const NSUTF32LittleEndianStringEncoding: NSUInteger = 0x9c000100;
+@@ -86,5 +87,6 @@
+     NSShiftJISStringEncoding,
+     NSJapaneseEUCStringEncoding,
+     NSNEXTSTEPStringEncoding,
+     NSNextStepLatinStringEncoding,
++    NSDOSKoreanStringEncoding,
+ ];
+@@ -123,6 +125,7 @@
+         NSWindowsCP1252StringEncoding => encoding_rs::WINDOWS_1252,
+         NSWindowsCP1253StringEncoding => encoding_rs::WINDOWS_1253,
+         NSWindowsCP1254StringEncoding => encoding_rs::WINDOWS_1254,
++        NSDOSKoreanStringEncoding => encoding_rs::EUC_KR,
+         _ => return None,
+     })
+ }
+@@ -3139,4 +3142,12 @@
+         assert!(line_range_helper(&str5, range(6, 1), true, true) == (5, 7, 6));
+         assert!(line_range_helper(&str5, range(4, 1), true, true) == (0, 5, 4));
+     }
++    #[test]
++    fn dos_korean_encoding_decodes_and_encodes_cp949() {
++        let bytes = [0xB9, 0xE6, 0xC7, 0xE2, 0xC5, 0xB0, 0x20, 0xC5, 0xCD, 0xC4, 0xA1];
++        let decoded = StringHostObject::decode(std::borrow::Cow::Borrowed(&bytes[..]), NSDOSKoreanStringEncoding);
++        assert_eq!(decoded.to_utf8().unwrap().as_ref(), "방향키 터치");
++        let encoded = encode_string("방향키 터치", NSDOSKoreanStringEncoding, false).unwrap();
++        assert_eq!(encoded.as_slice(), &bytes);
++    }
+ }
