@@ -29,6 +29,9 @@ pub(super) struct State {
     sans_bold_zh: Option<Font>,
     sans_regular_ar: Option<Font>,
     sans_bold_ar: Option<Font>,
+    /// Built-in UIFonts that are kept alive for the whole run, keyed by font
+    /// kind and point size (bits). See [cached_builtin_uifont].
+    font_cache: HashMap<(FontKind, u32), id>,
 }
 impl State {
     fn get_font_by_kind(&mut self, font_kind: FontKind) -> &Font {
@@ -77,6 +80,53 @@ struct UIFontHostObject {
     custom: Option<Font>,
 }
 impl HostObject for UIFontHostObject {}
+
+/// Return a long-lived UIFont for a built-in font kind and size.
+///
+/// Real iOS hands out shared, cached UIFont instances, so apps that
+/// over-release or forget to retain a font never see it deallocated. If
+/// every call here allocated a fresh object, such an app would end up using a
+/// dangling pointer, and text drawn with it would silently disappear (the
+/// font's host object is gone). To match iOS, fonts are created once per
+/// (kind, size) and given a large retain count so they effectively never die.
+fn cached_builtin_uifont(
+    env: &mut Environment,
+    class: id,
+    kind: FontKind,
+    size: CGFloat,
+) -> id {
+    let key = (kind, size.to_bits());
+    if let Some(&font) = env.framework_state.uikit.ui_font.font_cache.get(&key) {
+        return font;
+    }
+    let host_object = UIFontHostObject {
+        size,
+        kind,
+        custom: None,
+    };
+    let new = env.objc.alloc_object(class, Box::new(host_object), &mut env.mem);
+    for _ in 0..1024 {
+        crate::objc::retain(env, new);
+    }
+    env.framework_state.uikit.ui_font.font_cache.insert(key, new);
+    new
+}
+
+/// Point size of `font`, or a sane default if `font` is not a live UIFont
+/// (nil, freed, or a different kind of object). Without this, the generic
+/// "faked borrow" fallback yields a zero-sized font and nothing gets drawn.
+fn font_point_size(env: &mut Environment, font: id) -> CGFloat {
+    let size = if is_uifont(env, font) {
+        env.objc.borrow::<UIFontHostObject>(font).size
+    } else {
+        0.0
+    };
+    if size.is_finite() && size > 0.0 {
+        size
+    } else {
+        12.0
+    }
+}
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum FontFace {
@@ -129,8 +179,11 @@ fn resolve_font_name(env: &mut Environment, name: &str) -> (FontKind, Option<Fon
 /// Core Graphics font-name entry points.
 pub fn new_uifont_with_name(env: &mut Environment, name: &str, size: CGFloat) -> id {
     let (kind, custom) = resolve_font_name(env, name);
-    let host_object = UIFontHostObject { size, kind, custom };
     let class = env.objc.get_known_class("UIFont", &mut env.mem);
+    if custom.is_none() {
+        return cached_builtin_uifont(env, class, kind, size);
+    }
+    let host_object = UIFontHostObject { size, kind, custom };
     let new = env
         .objc
         .alloc_object(class, Box::new(host_object), &mut env.mem);
@@ -184,13 +237,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 + (id)systemFontOfSize:(CGFloat)size {
-    let host_object = UIFontHostObject {
-        size,
-        kind: FontKind::SansRegular,
-        custom: None,
-    };
-    let new = env.objc.alloc_object(this, Box::new(host_object), &mut env.mem);
-    autorelease(env, new)
+    cached_builtin_uifont(env, this, FontKind::SansRegular, size)
 }
 
 + (id)boldSystemFontOfSize:(CGFloat)size {
@@ -199,13 +246,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     } else {
         14.0
     };
-    let host_object = UIFontHostObject {
-        size,
-        kind: FontKind::SansBold,
-        custom: None,
-    };
-    let new = env.objc.alloc_object(this, Box::new(host_object), &mut env.mem);
-    autorelease(env, new)
+    cached_builtin_uifont(env, this, FontKind::SansBold, size)
 }
 
 // preferredFontForTextStyle: (iOS 7+) — sizes per Apple's documented
@@ -301,13 +342,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 + (id)italicSystemFontOfSize:(CGFloat)size {
-    let host_object = UIFontHostObject {
-        size,
-        kind: FontKind::SansItalic,
-        custom: None,
-    };
-    let new = env.objc.alloc_object(this, Box::new(host_object), &mut env.mem);
-    autorelease(env, new)
+    cached_builtin_uifont(env, this, FontKind::SansItalic, size)
 }
 
 + (id)fontWithName:(id)fontName size:(CGFloat)fontSize {
@@ -482,8 +517,11 @@ pub const CLASSES: ClassExports = objc_classes! {
         let host_object = env.objc.borrow::<UIFontHostObject>(this);
         (host_object.kind, host_object.custom.clone())
     };
-    let host_object = UIFontHostObject { size, kind, custom };
     let class_ptr = env.objc.get_known_class("UIFont", &mut env.mem);
+    if custom.is_none() {
+        return cached_builtin_uifont(env, class_ptr, kind, size);
+    }
+    let host_object = UIFontHostObject { size, kind, custom };
     let new_font = env.objc.alloc_object(class_ptr, Box::new(host_object), &mut env.mem);
     autorelease(env, new_font)
 }
@@ -722,10 +760,7 @@ pub fn size_with_font(
     text: &str,
     constrained: Option<(CGSize, UILineBreakMode)>,
 ) -> CGSize {
-    let size = {
-        let host_object = env.objc.borrow::<UIFontHostObject>(font);
-        host_object.size
-    };
+    let size = font_point_size(env, font);
     let font = font_for_text(env, font, text).unwrap_or_else(Font::sans_regular);
     let wrap = constrained.map(|(size, ui_mode)| (size.width, convert_line_break_mode(ui_mode)));
 
@@ -739,10 +774,7 @@ pub fn break_lines_with_font<'a>(
     text: &'a str,
     constrained: Option<(CGSize, UILineBreakMode)>,
 ) -> Vec<(f32, &'a str)> {
-    let size = {
-        let host_object = env.objc.borrow::<UIFontHostObject>(font);
-        host_object.size
-    };
+    let size = font_point_size(env, font);
     let font = font_for_text(env, font, text).unwrap_or_else(Font::sans_regular);
     let wrap = constrained.map(|(size, ui_mode)| (size.width, convert_line_break_mode(ui_mode)));
 
@@ -804,10 +836,7 @@ pub fn draw_at_point(
     width_and_line_break_mode: Option<(CGFloat, UILineBreakMode)>,
 ) -> CGSize {
     let context = UIGraphicsGetCurrentContext(env);
-    let size = {
-        let host_object = env.objc.borrow::<UIFontHostObject>(font);
-        host_object.size
-    };
+    let size = font_point_size(env, font);
     let font = font_for_text(env, font, text).unwrap_or_else(Font::sans_regular);
     let width_and_line_break_mode =
         width_and_line_break_mode.map(|(width, ui_mode)| (width, convert_line_break_mode(ui_mode)));
@@ -815,6 +844,21 @@ pub fn draw_at_point(
     let (width, height) = font.calculate_text_size(size, text, width_and_line_break_mode);
     let mut drawer = CGBitmapContextDrawer::new(&env.objc, &mut env.mem, context);
     let fill_color = drawer.rgb_fill_color();
+    {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        if N.fetch_add(1, Ordering::Relaxed) < 80 {
+            log!(
+                "DIAG draw_at_point: text={:?} point={:?} size={} fill={:?} bitmap={}x{}",
+                text.chars().take(24).collect::<String>(),
+                point,
+                size,
+                fill_color,
+                drawer.width(),
+                drawer.height()
+            );
+        }
+    }
     font.draw(
         size,
         text,
@@ -837,13 +881,25 @@ pub fn draw_in_rect(
     let context = UIGraphicsGetCurrentContext(env);
     let text_size = size_with_font(env, font, text, Some((rect.size, line_break_mode)));
 
-    let size = {
-        let host_object = env.objc.borrow::<UIFontHostObject>(font);
-        host_object.size
-    };
+    let size = font_point_size(env, font);
     let font = font_for_text(env, font, text).unwrap_or_else(Font::sans_regular);
     let mut drawer = CGBitmapContextDrawer::new(&env.objc, &mut env.mem, context);
     let fill_color = drawer.rgb_fill_color();
+    {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        if N.fetch_add(1, Ordering::Relaxed) < 80 {
+            log!(
+                "DIAG draw_in_rect: text={:?} rect={:?} size={} fill={:?} bitmap={}x{}",
+                text.chars().take(24).collect::<String>(),
+                rect,
+                size,
+                fill_color,
+                drawer.width(),
+                drawer.height()
+            );
+        }
+    }
     let (origin_x_offset, alignment) = match alignment {
         UITextAlignmentLeft => (0.0, TextAlignment::Left),
         UITextAlignmentCenter => (rect.size.width / 2.0, TextAlignment::Center),
