@@ -58,7 +58,8 @@ pub const NSWindowsCP1250StringEncoding: NSUInteger = 15;
 pub const NSISO2022JPStringEncoding: NSUInteger = 21;
 pub const NSMacOSRomanStringEncoding: NSUInteger = 30;
 pub const NSUTF16StringEncoding: NSUInteger = NSUnicodeStringEncoding;
-pub const NSNextStepLatinStringEncoding: NSUInteger = 0x422;
+pub const NSNextStepLatinStringEncoding: NSUInteger = 0x80000B01;
+pub const NSDOSKoreanStringEncoding: NSUInteger = 0x80000422;
 pub const NSUTF16BigEndianStringEncoding: NSUInteger = 0x90000100;
 pub const NSUTF16LittleEndianStringEncoding: NSUInteger = 0x94000100;
 pub const NSUTF32LittleEndianStringEncoding: NSUInteger = 0x9c000100;
@@ -92,6 +93,7 @@ const C_STRING_FRIENDLY_ENCODINGS: &[NSStringEncoding] = &[
     NSJapaneseEUCStringEncoding,
     NSNEXTSTEPStringEncoding,
     NSNextStepLatinStringEncoding,
+    NSDOSKoreanStringEncoding,
 ];
 
 /// Unicode mappings for bytes 0x80..=0xFF in the NeXTSTEP / NSNEXTSTEP
@@ -122,6 +124,7 @@ const NEXTSTEP_UPPER_TO_UNICODE: [u16; 128] = [
 fn encoding_rs_for(encoding: NSStringEncoding) -> Option<&'static encoding_rs::Encoding> {
     Some(match encoding {
         NSShiftJISStringEncoding => encoding_rs::SHIFT_JIS,
+        NSDOSKoreanStringEncoding => encoding_rs::EUC_KR,
         NSJapaneseEUCStringEncoding => encoding_rs::EUC_JP,
         NSISO2022JPStringEncoding => encoding_rs::ISO_2022_JP,
         NSISOLatin2StringEncoding => encoding_rs::ISO_8859_2,
@@ -3318,6 +3321,16 @@ mod ns_string_tests {
         assert_eq!(decimal_prefix_value("99999999999999999999"), i64::MAX);
         assert_eq!(decimal_prefix_value("-99999999999999999999"), i64::MIN);
     }
+    #[test]
+    fn dos_korean_encoding_round_trips_cp949_hangul() {
+        // CP949 bytes for "방향키 터치".
+        let bytes = [0xB9, 0xE6, 0xC7, 0xE2, 0xC5, 0xB0, 0x20, 0xC5, 0xCD, 0xC4, 0xA1];
+        let decoded = StringHostObject::decode(Cow::Borrowed(&bytes[..]), NSDOSKoreanStringEncoding);
+        assert_eq!(decoded.to_utf8().unwrap().as_ref(), "방향키 터치");
+        let encoded = encode_string("방향키 터치", NSDOSKoreanStringEncoding, false).unwrap();
+        assert_eq!(encoded.as_slice(), &bytes);
+    }
+
     #[test]
     fn linerange_tests() {
         let range = |x, y| NSRange {
