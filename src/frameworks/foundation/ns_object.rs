@@ -425,7 +425,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 + (())cancelPreviousPerformRequestsWithTarget:(id)target {
-   let _ = (target, selector);
+   let _ = target;
 }
 
 - (id)init {
