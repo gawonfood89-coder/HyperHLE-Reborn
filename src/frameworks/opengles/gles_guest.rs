@@ -3436,6 +3436,13 @@ fn maybe_demipmap_min_filter(env: &Environment, pname: GLenum, param: GLint) -> 
 
 fn glTexParameteri(env: &mut Environment, target: GLenum, pname: GLenum, param: GLint) {
     {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static TEXDIAG_PARAM_COUNT: AtomicU32 = AtomicU32::new(0);
+        if TEXDIAG_PARAM_COUNT.fetch_add(1, Ordering::Relaxed) < 300 {
+            log!("TEXDIAG glTexParameteri target=0x{:x} pname=0x{:x} param=0x{:x}", target, pname, param as u32);
+        }
+    }
+    {
         use std::sync::atomic::{AtomicBool, Ordering};
         static SEEN: AtomicBool = AtomicBool::new(false);
         if !SEEN.swap(true, Ordering::Relaxed) {
@@ -3793,6 +3800,16 @@ fn glTexImage2D(
             }
         }
     }
+    {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static TEXDIAG_COUNT: AtomicU32 = AtomicU32::new(0);
+        if TEXDIAG_COUNT.fetch_add(1, Ordering::Relaxed) < 300 {
+            log!(
+                "TEXDIAG glTexImage2D target=0x{:x} level={} {}x{} internalformat=0x{:x} format=0x{:x} type=0x{:x} pixels_null={}",
+                target, level, width, height, internalformat as u32, format, type_, pixels.is_null()
+            );
+        }
+    }
     let guest_pixels = pixels;
     let fix_filter = env.options.fix_texture_min_filter && level == 0;
     with_ctx_mem_and_shadow(env, |gles, mem, shadow| unsafe {
@@ -3867,7 +3884,20 @@ fn glTexImage2D(
                     "First fix_texture_min_filter override: forcing GL_TEXTURE_MIN_FILTER=GL_LINEAR after glTexImage2D(level=0) [this log will only be shown once]"
                 );
             }
-            gles.TexParameteri(target, gles11::TEXTURE_MIN_FILTER, gles11::LINEAR as GLint);
+            // Only replace mipmap min-filters (incl. the GL default); keep an
+            // explicit NEAREST/LINEAR chosen by the guest (pixel-art atlases).
+            let mut current: GLint = 0;
+            gles.GetTexParameteriv(target, gles11::TEXTURE_MIN_FILTER, &mut current);
+            let replacement = match current as GLenum {
+                gles11::NEAREST_MIPMAP_NEAREST => Some(gles11::NEAREST),
+                gles11::NEAREST_MIPMAP_LINEAR
+                | gles11::LINEAR_MIPMAP_NEAREST
+                | gles11::LINEAR_MIPMAP_LINEAR => Some(gles11::LINEAR),
+                _ => None,
+            };
+            if let Some(filter) = replacement {
+                gles.TexParameteri(target, gles11::TEXTURE_MIN_FILTER, filter as GLint);
+            }
         }
     })
 }
@@ -3883,6 +3913,16 @@ fn glTexSubImage2D(
     type_: GLenum,
     pixels: ConstVoidPtr,
 ) {
+    {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static TEXDIAG_SUB_COUNT: AtomicU32 = AtomicU32::new(0);
+        if TEXDIAG_SUB_COUNT.fetch_add(1, Ordering::Relaxed) < 300 {
+            log!(
+                "TEXDIAG glTexSubImage2D target=0x{:x} level={} off=({},{}) {}x{} format=0x{:x} type=0x{:x}",
+                target, level, xoffset, yoffset, width, height, format, type_
+            );
+        }
+    }
     with_ctx_and_mem(env, |gles, mem| unsafe {
         let pixel_count: GuestUSize = width.checked_mul(height).unwrap().try_into().unwrap();
         let size = image_size_estimate(pixel_count, format, type_);
