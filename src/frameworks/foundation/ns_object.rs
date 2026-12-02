@@ -421,18 +421,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 + (())cancelPreviousPerformRequestsWithTarget:(id)target
                                      selector:(SEL)selector
                                        object:(id)_object {
-    let sel_str = selector.as_str(&env.mem).to_string();
-    CANCELLED_PERFORMS
-        .lock()
-        .unwrap()
-        .push((target.to_bits(), Some(sel_str)));
+ let _ = (target, selector);
 }
 
 + (())cancelPreviousPerformRequestsWithTarget:(id)target {
-    CANCELLED_PERFORMS
-        .lock()
-        .unwrap()
-        .push((target.to_bits(), None));
+   let _ = (target, selector);
 }
 
 - (id)init {
