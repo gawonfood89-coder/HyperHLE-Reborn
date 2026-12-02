@@ -1051,7 +1051,7 @@ pub const CLASSES: ClassExports = objc_classes! {
         }
     }
 
-    if !cancelled {
+    if !cancelled { log!("DROPPED performSelector: target={:?} sel={} (cancelled by CANCELLED_PERFORMS)", this, sel_str);
         if sel.as_str(&env.mem).ends_with(':') {
             () = msg_send(env, (this, sel, arg));
         } else {
