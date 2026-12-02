@@ -13,6 +13,7 @@ use crate::frameworks::opengles::software_vao::{self, ArrayPointer, FixedArray};
 use crate::gles::{gles11_raw as gles11, GuestGlesCallGuard, GLES};
 use crate::mem::{ConstPtr, ConstVoidPtr, GuestISize, GuestUSize, Mem, MutPtr, MutVoidPtr, Ptr};
 use crate::objc::nil;
+use crate::paths::user_data_base_path;
 use crate::window::DeviceFamily;
 use crate::Environment;
 use std::collections::HashMap;
@@ -3843,11 +3844,15 @@ fn glTexImage2D(
                 storage_size,
             );
         }
-        if trace_debug_draw_enabled() {
+        // DEBUG (color investigation): dump RGB565 level-0 uploads without the env var.
+        if true {
             static TEX_DUMP_COUNT: std::sync::atomic::AtomicU32 =
                 std::sync::atomic::AtomicU32::new(0);
-            let n = TEX_DUMP_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if n < 8 && !pixels.is_null() && level == 0 {
+            // Only count and dump RGB565 uploads, so the RGBA8 UI textures that
+            // come first do not use up the dump budget.
+            let n = TEX_DUMP_COUNT.load(std::sync::atomic::Ordering::Relaxed);
+            if n < 60 && format == 0x1907 && type_ == 0x8363 && !pixels.is_null() && level == 0 {
+                TEX_DUMP_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let tex_id = {
                     let mut t: GLint = 0;
                     gles.GetIntegerv(0x8069 /* GL_TEXTURE_BINDING_2D */, &mut t);
@@ -3865,7 +3870,12 @@ fn glTexImage2D(
                     let buf: Vec<u8> = mem
                         .bytes_at(guest_pixels.cast::<u8>(), byte_size as u32)
                         .to_vec();
-                    let path = format!("/tmp/a8run/tex{}_id{}_{}x{}.ppm", n, tex_id, width, height);
+                    let dir = user_data_base_path().join("tex_dump");
+                    let _ = std::fs::create_dir_all(&dir);
+                    let path = dir
+                        .join(format!("tex{}_id{}_{}x{}.ppm", n, tex_id, width, height))
+                        .to_string_lossy()
+                        .into_owned();
                     dump_rgb_ppm(&buf, width as u32, height as u32, format, type_, &path);
                 }
             }
