@@ -1659,6 +1659,20 @@ pub const CLASSES: ClassExports = objc_classes! {
                     0.0
                 },
             };
+            {
+                static ROT_DIAG: std::sync::Once = std::sync::Once::new();
+                let window_rotation = env.window.as_ref().map(|w| w.current_rotation());
+                let layer_rotation_diag = options.layer_rotation;
+                ROT_DIAG.call_once(|| {
+                    log!(
+                        "ROT-DIAG fast path first used: window_rotation={:?} layer_rotation={} rotation_fix={} present_rotate={:?}",
+                        window_rotation,
+                        layer_rotation_diag,
+                        env.options.rotation_fix,
+                        env.options.present_rotate
+                    );
+                });
+            }
             // Tell the Core Animation compositor this layer is live, so it
             // takes its CAEAGLLayer fast path instead of compositing (and
             // swapping) a frame with a black EAGL layer in between ours.
