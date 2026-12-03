@@ -415,6 +415,11 @@ pub struct Options {
     /// Leave the root view in portrait coordinates for engines that rotate
     /// their OpenGL drawing and touch coordinates themselves.
     pub manual_ui_rotation: bool,
+    /// Ignore the game's `setStatusBarOrientation:` requests so the device
+    /// keeps its current (landscape) orientation. Some games, such as Zenonia 3,
+    /// call it for a portrait screen after a menu and the emulator then turns
+    /// the whole display to portrait.
+    pub ignore_status_bar_orientation: bool,
     /// Force EAGL `initWithAPI:` to create an OpenGL ES 1.1 (fixed-function)
     /// context even when the app requested an OpenGL ES 2.0/3.x context.
     ///
@@ -601,6 +606,7 @@ impl Default for Options {
             present_rotate: None,
             rotation_fix: false,
             manual_ui_rotation: false,
+            ignore_status_bar_orientation: false,
             force_gles1_context: std::env::var("TOUCHHLE_FORCE_GLES1_CONTEXT")
                 .map(|value| {
                     let value = value.trim();
@@ -929,6 +935,10 @@ impl Options {
             self.rotation_fix = true;
         } else if arg == "--no-rotation-fix" {
             self.rotation_fix = false;
+        } else if arg == "--ignore-status-bar-orientation" {
+            self.ignore_status_bar_orientation = true;
+        } else if arg == "--no-ignore-status-bar-orientation" {
+            self.ignore_status_bar_orientation = false;
         } else if arg == "--manual-ui-rotation" {
             self.manual_ui_rotation = true;
         } else if arg == "--no-manual-ui-rotation" {
