@@ -244,6 +244,13 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())setStatusBarOrientation:(UIInterfaceOrientation)orientation {
+    if env.options.ignore_status_bar_orientation {
+        log_dbg!(
+            "setStatusBarOrientation:{} ignored: --ignore-status-bar-orientation",
+            orientation
+        );
+        return;
+    }
     // touchHLE rotates the simulated device here, because many old games call
     // this to pick their orientation and then rotate their drawing to match.
     // Once a root view controller has been autorotated to landscape, though,
