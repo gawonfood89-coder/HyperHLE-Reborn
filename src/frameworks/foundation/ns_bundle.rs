@@ -1074,7 +1074,77 @@ fn localized_info_dictionary(env: &mut Environment, bundle: id) -> id {
 // MARK: - path_for_resource_helper
 // =========================================================================
 
+/// DEBUG: keep the last 300 trace lines and rewrite hletrace.txt each time,
+/// so the file always ends at the most recent activity (the hang).
+/// Remove after diagnosis.
+fn debug_trace_line(line: &str) {
+    use std::collections::VecDeque;
+    use std::io::Write;
+    use std::sync::Mutex;
+    static RING: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+    log!("HLETRACE {}", line);
+    let text = {
+        let Ok(mut ring) = RING.lock() else {
+            return;
+        };
+        ring.push_back(line.to_string());
+        while ring.len() > 300 {
+            ring.pop_front();
+        }
+        ring.iter().cloned().collect::<Vec<_>>().join("\n")
+    };
+    let mut candidates: Vec<std::path::PathBuf> = vec![
+        std::path::PathBuf::from("hletrace.txt"),
+        std::path::PathBuf::from("/storage/emulated/0/Download/hletrace.txt"),
+        std::path::PathBuf::from("/sdcard/Download/hletrace.txt"),
+    ];
+    candidates.push(std::env::temp_dir().join("hletrace.txt"));
+    for path in candidates {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&path)
+        {
+            if writeln!(f, "{}", text).is_ok() {
+                break;
+            }
+        }
+    }
+}
+
 fn path_for_resource_helper(
+    env: &mut Environment,
+    bundle: id,
+    name: id,
+    lproj: id,
+    directory: id,
+    extension: id,
+) -> id {
+    let r = path_for_resource_helper_inner(env, bundle, name, lproj, directory, extension);
+    if lproj == nil && name != nil {
+        let n = ns_string::to_rust_string(env, name).into_owned();
+        let d = if directory == nil {
+            String::new()
+        } else {
+            ns_string::to_rust_string(env, directory).into_owned()
+        };
+        let e = if extension == nil {
+            String::new()
+        } else {
+            ns_string::to_rust_string(env, extension).into_owned()
+        };
+        let res = if r == nil {
+            String::from("MISS")
+        } else {
+            String::from("hit")
+        };
+        debug_trace_line(&format!("NSBundle {} dir={:?} name={:?} ext={:?}", res, d, n, e));
+    }
+    r
+}
+
+fn path_for_resource_helper_inner(
     env: &mut Environment,
     bundle: id,
     name: id,
