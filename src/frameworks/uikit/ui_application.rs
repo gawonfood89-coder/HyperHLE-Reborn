@@ -244,9 +244,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())setStatusBarOrientation:(UIInterfaceOrientation)orientation {
+    // `--ignore-status-bar-orientation`: keep the current device orientation
+    // and drop the game's request (e.g. Zenonia 3 asks for portrait after a menu).
     if env.options.ignore_status_bar_orientation {
-        log_dbg!(
-            "setStatusBarOrientation:{} ignored: --ignore-status-bar-orientation",
+        log!(
+            "setStatusBarOrientation:{} ignored by --ignore-status-bar-orientation",
             orientation
         );
         return;
