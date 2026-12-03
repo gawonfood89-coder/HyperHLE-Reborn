@@ -1226,6 +1226,20 @@ fn path_for_resource_helper(
         }
     }
 
+    // FIX (Zenonia palette bug): when the caller names a directory
+    // (`inDirectory:`), a missing file must stay missing, exactly like real
+    // iOS. Zenonia 1/2 probe for `map/NNN.mpl` and `obj/NNN.mpl` and treat a
+    // nil result as "no separate palette, use the one inside the .pzx". The
+    // whole-bundle scan below used to hand back `char/NNN.mpl` instead, so
+    // map and building tiles were drawn with a character's palette. The scan
+    // is kept only for bare-filename lookups (the ObjectAL case it was
+    // written for).
+    // The same applies when the directory is baked into the name itself
+    // (e.g. name = "map/007.mpl"), so a '/' in the name also stops the scan.
+    if directory != nil || name_str.contains('/') {
+        return nil;
+    }
+
     // Last-resort fallback: scan the whole bundle tree for a file whose
     // name matches case-insensitively. Some middleware (e.g. ObjectAL's
     // `+[OALTools urlForPath:]`, which resolves bare effect filenames
