@@ -1747,6 +1747,51 @@ impl GLES for GLES1Native<'_> {
     // returns `()` cleanly so we don't need to override it.
 }
 
+/// DEBUG: log the most common colours of large RGB565 uploads (the game's
+/// software-rendered frame) so we can tell whether the frame handed to GL
+/// is already wrong. Remove after diagnosis.
+fn debug_dump_rgb565(width: i32, height: i32, row_align: i32, pixels: *const u8) {
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+    if pixels.is_null() || width < 128 || height < 128 {
+        return;
+    }
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    // first 3 uploads, then every 120th
+    if n >= 3 && n % 120 != 0 {
+        return;
+    }
+    let (w, h) = (width as usize, height as usize);
+    let stride = (w * 2 + (row_align as usize - 1)) & !(row_align as usize - 1);
+    let mut hist: HashMap<u16, u32> = HashMap::new();
+    for y in 0..h {
+        for x in 0..w {
+            let p = unsafe { pixels.add(y * stride + x * 2) };
+            let v = unsafe { u16::from_le_bytes([*p, *p.add(1)]) };
+            *hist.entry(v).or_insert(0) += 1;
+        }
+    }
+    let mut top: Vec<(u16, u32)> = hist.into_iter().collect();
+    top.sort_by(|a, b| b.1.cmp(&a.1));
+    log!("FRAMEDUMP #{n} {width}x{height}: distinct={}", top.len());
+    for (v, c) in top.iter().take(12) {
+        let r = ((*v >> 11) & 31) as u32 * 255 / 31;
+        let g = ((*v >> 5) & 63) as u32 * 255 / 63;
+        let b = (*v & 31) as u32 * 255 / 31;
+        log!("FRAMEDUMP   {:#06x} rgb=({r},{g},{b}) count={c}", v);
+    }
+    // centre pixel row of the frame, 8 samples
+    let mut s = String::new();
+    for i in 0..8 {
+        let x = w * (2 * i + 1) / 16;
+        let p = unsafe { pixels.add((h / 2) * stride + x * 2) };
+        let v = unsafe { u16::from_le_bytes([*p, *p.add(1)]) };
+        s += &format!("{:#06x} ", v);
+    }
+    log!("FRAMEDUMP   mid-row samples: {s}");
+}
+
 impl GLES1Native<'_> {
     unsafe fn tex_image_2d_inner(
         &mut self,
@@ -1786,6 +1831,9 @@ impl GLES1Native<'_> {
                 gles11::TEXTURE_WRAP_T,
                 gles11::CLAMP_TO_EDGE as _,
             );
+        }
+        if level == 0 && format == gles11::RGB && type_ == gles11::UNSIGNED_SHORT_5_6_5 {
+            debug_dump_rgb565(width, height, 1, pixels as *const u8);
         }
         gles11::TexImage2D(
             target,
