@@ -35,11 +35,9 @@ static TOUCH_BEGAN_DIAGNOSTICS: AtomicUsize = AtomicUsize::new(0);
 static TOUCH_ENDED_DIAGNOSTICS: AtomicUsize = AtomicUsize::new(0);
 
 fn log_touch_delivery(marker: &str, counter: &AtomicUsize, count: usize) {
-    if !crate::env_flag_cached!("TOUCHHLE_TRACE_TOUCHES") {
-        return;
-    }
+    // Always on (no env flag needed on Android): log the first touches.
     let sequence = counter.fetch_add(1, Ordering::Relaxed) + 1;
-    if sequence <= 12 {
+    if sequence <= 60 {
         log!(
             "{} #{} delivered to UIKit ({} touch(es))",
             marker,
@@ -1160,9 +1158,9 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
             );
         }
 
-        if crate::env_flag_cached!("TOUCHHLE_TRACE_TOUCHES") {
+        if true {
             static TARGETS: AtomicUsize = AtomicUsize::new(0);
-            if TARGETS.fetch_add(1, Ordering::Relaxed) < 12 {
+            if TARGETS.fetch_add(1, Ordering::Relaxed) < 60 {
                 let class: crate::objc::Class = msg![env; view class];
                 let class_name = env.objc.get_class_name(class).to_owned();
                 log!("TOUCH-TARGET window={:?} view={:?} class={} point={:?}",
@@ -1610,7 +1608,7 @@ mod event_dispatch_tests {
         let window_class = subclass(&mut env, "UIWindow", "TouchDispatchWindow");
         let view_class = subclass(&mut env, "UIView", "TouchDispatchView");
         let types = env.mem.alloc_and_write_cstr(b"v@:@");
-        let event_selector = env.objc.lookup_selector("sendEvent:").unwrap();
+        let event_selector = env.objc.lookup_selector_or_register("sendEvent:", &mut env.mem);
         let imp = env.dyld.create_guest_function(
             &mut env.mem,
             "[test application event]",
@@ -1648,7 +1646,7 @@ mod event_dispatch_tests {
             "touchesMoved:withEvent:",
             "touchesEnded:withEvent:",
         ] {
-            let selector = env.objc.lookup_selector(name).unwrap();
+            let selector = env.objc.lookup_selector_or_register(name, &mut env.mem);
             assert!(class_addMethod(
                 &mut env,
                 view_class,
