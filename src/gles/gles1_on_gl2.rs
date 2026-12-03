@@ -68,9 +68,11 @@ fn bgra_texture_upload_preserves_input_channel_order() {
 
 /// DEBUG: log the most common colours of large RGB565 uploads (the game's
 /// software-rendered frame) so we can tell whether the frame handed to GL
-/// is already wrong. Remove after diagnosis.
+/// is already wrong. Output goes to logcat AND to a text file (see the
+/// candidate paths below). Remove after diagnosis.
 fn debug_dump_rgb565(width: i32, height: i32, row_align: i32, pixels: *const u8) {
     use std::collections::HashMap;
+    use std::io::Write;
     use std::sync::atomic::{AtomicU32, Ordering};
     static COUNTER: AtomicU32 = AtomicU32::new(0);
     if pixels.is_null() || width < 128 || height < 128 {
@@ -82,7 +84,8 @@ fn debug_dump_rgb565(width: i32, height: i32, row_align: i32, pixels: *const u8)
         return;
     }
     let (w, h) = (width as usize, height as usize);
-    let stride = (w * 2 + (row_align as usize - 1)) & !(row_align as usize - 1);
+    let align = (row_align.max(1)) as usize;
+    let stride = (w * 2 + (align - 1)) & !(align - 1);
     let mut hist: HashMap<u16, u32> = HashMap::new();
     for y in 0..h {
         for x in 0..w {
@@ -93,14 +96,14 @@ fn debug_dump_rgb565(width: i32, height: i32, row_align: i32, pixels: *const u8)
     }
     let mut top: Vec<(u16, u32)> = hist.into_iter().collect();
     top.sort_by(|a, b| b.1.cmp(&a.1));
-    log!("FRAMEDUMP #{n} {width}x{height}: distinct={}", top.len());
+    let mut out = String::new();
+    out += &format!("FRAMEDUMP #{n} {width}x{height}: distinct={}\n", top.len());
     for (v, c) in top.iter().take(12) {
         let r = ((*v >> 11) & 31) as u32 * 255 / 31;
         let g = ((*v >> 5) & 63) as u32 * 255 / 63;
         let b = (*v & 31) as u32 * 255 / 31;
-        log!("FRAMEDUMP   {:#06x} rgb=({r},{g},{b}) count={c}", v);
+        out += &format!("FRAMEDUMP   {:#06x} rgb=({r},{g},{b}) count={c}\n", v);
     }
-    // centre pixel row of the frame, 8 samples
     let mut s = String::new();
     for i in 0..8 {
         let x = w * (2 * i + 1) / 16;
@@ -108,7 +111,30 @@ fn debug_dump_rgb565(width: i32, height: i32, row_align: i32, pixels: *const u8)
         let v = unsafe { u16::from_le_bytes([*p, *p.add(1)]) };
         s += &format!("{:#06x} ", v);
     }
-    log!("FRAMEDUMP   mid-row samples: {s}");
+    out += &format!("FRAMEDUMP   mid-row samples: {s}\n");
+    for line in out.lines() {
+        log!("{}", line);
+    }
+    // Also try to save to a file; first path that works wins.
+    let mut candidates: Vec<std::path::PathBuf> = vec![
+        std::path::PathBuf::from("framedump.txt"),
+        std::path::PathBuf::from("/storage/emulated/0/Download/framedump.txt"),
+        std::path::PathBuf::from("/sdcard/Download/framedump.txt"),
+        std::path::PathBuf::from("/storage/emulated/0/framedump.txt"),
+    ];
+    candidates.push(std::env::temp_dir().join("framedump.txt"));
+    for path in candidates {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            if f.write_all(out.as_bytes()).is_ok() {
+                log!("FRAMEDUMP saved to {}", path.display());
+                break;
+            }
+        }
+    }
 }
 
 /// List of capabilities shared by OpenGL ES 1.1 and OpenGL 2.1.
