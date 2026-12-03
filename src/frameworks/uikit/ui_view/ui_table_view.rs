@@ -25,6 +25,22 @@ struct UITableViewControllerHostObject {
 }
 impl_HostObject_with_superclass!(UITableViewControllerHostObject);
 
+/// Host state for `UIProgressView`: the value the game last set.
+pub struct UIProgressViewHostObject {
+    superclass: ui_view::UIViewHostObject,
+    progress: f32,
+}
+impl_HostObject_with_superclass!(UIProgressViewHostObject);
+
+impl Default for UIProgressViewHostObject {
+    fn default() -> Self {
+        UIProgressViewHostObject {
+            superclass: Default::default(),
+            progress: 0.0,
+        }
+    }
+}
+
 pub struct UITableViewCellHostObject {
     superclass: ui_view::UIViewHostObject, // <-- Убираем super::
     content_view: id,
@@ -496,6 +512,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 @implementation UIProgressView: UIView
 
++ (id)allocWithZone:(NSZonePtr)_zone {
+    let host_object = Box::<UIProgressViewHostObject>::default();
+    env.objc.alloc_object(this, host_object, &mut env.mem)
+}
+
 - (id)initWithFrame:(CGRect)frame {
     msg_super![env; this initWithFrame:frame]
 }
@@ -504,9 +525,15 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg_super![env; this init]
 }
 
-- (f32)progress { 0.0 }
-- (())setProgress:(f32)_progress {}
-- (())setProgress:(f32)_progress animated:(bool)_animated {}
+- (f32)progress {
+    env.objc.borrow::<UIProgressViewHostObject>(this).progress
+}
+- (())setProgress:(f32)progress {
+    env.objc.borrow_mut::<UIProgressViewHostObject>(this).progress = progress.clamp(0.0, 1.0);
+}
+- (())setProgress:(f32)progress animated:(bool)_animated {
+    env.objc.borrow_mut::<UIProgressViewHostObject>(this).progress = progress.clamp(0.0, 1.0);
+}
 - (i32)progressViewStyle { 0 }
 - (())setProgressViewStyle:(i32)_style {}
 - (id)progressTintColor { nil }
