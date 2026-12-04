@@ -33,6 +33,49 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 static UNTRACKED_TOUCH_WARNS: AtomicUsize = AtomicUsize::new(8);
 static TOUCH_BEGAN_DIAGNOSTICS: AtomicUsize = AtomicUsize::new(0);
 static TOUCH_ENDED_DIAGNOSTICS: AtomicUsize = AtomicUsize::new(0);
+static TOUCH_RECV_DIAGNOSTICS: AtomicUsize = AtomicUsize::new(0);
+
+/// DIAG: before touchesBegan is sent, log what the target view is, whether it
+/// implements touchesBegan:withEvent:, and the responder chain above it.
+/// This shows whether the touch reaches a view that can handle it, and whether
+/// the game has a view controller (nib-created) above the EAGLView.
+fn touchhle_diag_log_touch_receiver(env: &mut Environment, view: id) {
+    let sequence = TOUCH_RECV_DIAGNOSTICS.fetch_add(1, Ordering::Relaxed) + 1;
+    if sequence > 40 {
+        return;
+    }
+    let class_name = touchhle_cocos_view_class_name(env, view);
+    let began_sel = env
+        .objc
+        .lookup_selector("touchesBegan:withEvent:")
+        .unwrap_or_else(|| {
+            env.objc
+                .register_host_selector("touchesBegan:withEvent:".to_string(), &mut env.mem)
+        });
+    let responds: bool = msg![env; view respondsToSelector:began_sel];
+    let uie: bool = msg![env; view isUserInteractionEnabled];
+    let mut chain = String::new();
+    let mut current: id = msg![env; view nextResponder];
+    for _ in 0..4 {
+        if current == nil {
+            chain.push_str(" -> nil");
+            break;
+        }
+        let name = touchhle_cocos_view_class_name(env, current);
+        chain.push_str(" -> ");
+        chain.push_str(&name);
+        current = msg![env; current nextResponder];
+    }
+    log!(
+        "TOUCH-RECV #{} view={:?} class={} responds_touchesBegan={} userInteraction={} chain{}",
+        sequence,
+        view,
+        class_name,
+        responds,
+        uie,
+        chain
+    );
+}
 
 fn log_touch_delivery(marker: &str, counter: &AtomicUsize, count: usize) {
     if false {
@@ -646,6 +689,7 @@ pub(super) fn send_event_to_views(env: &mut Environment, window: id, event: id) 
     for ((view, phase), touches) in groups {
         match phase {
             UITouchPhaseBegan => {
+                touchhle_diag_log_touch_receiver(env, view);
                 () = msg![env; view touchesBegan:touches withEvent:event];
                 super::ui_gesture_recognizer::touches_began(env, view, touches);
                 touchhle_send_cocos_touch_aliases_to_chain(env, view, "began", touches, event);
