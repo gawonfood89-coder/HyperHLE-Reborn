@@ -246,9 +246,6 @@ fn touchhle_should_use_landscape_touch_remap_for_bundle(
     match bundle_id {
         "at.source.veggie1" | "at.source.potato3D" | "at.source.potpan" => true,
         "at.source.tomzom" => false,
-        // Zenonia 3: UIKit hands the EAGL view portrait (320x480) coordinates
-        // but the game expects landscape (480x320) ones.
-        "com.gamevil.zenonia3" => true,
         // UIKit already returns the landscape coordinates used by the game's 480x320 view.
         "com.saban.powerrangersbash" => manual_override,
         _ => manual_override,
@@ -329,7 +326,6 @@ fn touchhle_cocos_remap_point(env: &mut Environment, view: id, point: CGPoint) -
                 "at.source.veggie1" | "at.source.potato3D" | "at.source.potpan" => {
                     "scale".to_string()
                 }
-                "com.gamevil.zenonia3" => "right".to_string(),
                 _ => custom_mode
                     .map(str::to_owned)
                     .unwrap_or_else(|| "scale".to_string()),
@@ -482,7 +478,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 
     if true {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
-        if COUNTER.fetch_add(1, Ordering::Relaxed) < 60 {
+        if COUNTER.fetch_add(1, Ordering::Relaxed) < 400 {
             let location_x = location.x;
             let location_y = location.y;
             let location_in_window_x = location_in_window.x;
@@ -1151,7 +1147,11 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
         // the touch reaches the real interactive content underneath. This is
         // what lets Doodle Jump's launch cross-promo close button — hidden
         // behind an empty full-screen sibling view — actually receive taps.
-        if view != nil && touchhle_is_empty_overlay(env, view) {
+        // Zenonia 3 receives all game input through FullTouchController, whose
+        // view is an empty full-screen UIView (its nib is missing). Skipping it
+        // as an "empty overlay" sends the touch to EAGLView, which ignores it.
+        let keep_empty_overlay_target = env.bundle.bundle_identifier() == "com.gamevil.zenonia3";
+        if view != nil && !keep_empty_overlay_target && touchhle_is_empty_overlay(env, view) {
             let deep = touchhle_hit_test_skipping_overlays(env, window, location_in_window);
             if deep != nil {
                 view = deep;
