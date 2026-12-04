@@ -39,4 +39,4 @@ com.popcap.ios.PvZ2: --device-family=iphone-4 --no-corrupt-game
 # Zenonia 3 (com.gamevil.zenonia3): a landscape game that does not declare an
 # orientation in Info.plist, so the emulator starts it in portrait and the
 # picture comes out sideways and cut off. Start it in landscape.
-com.gamevil.zenonia3: --landscape-left
+com.gamevil.zenonia3: --present-mode=readback
