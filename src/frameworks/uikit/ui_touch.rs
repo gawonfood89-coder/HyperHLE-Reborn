@@ -35,9 +35,11 @@ static TOUCH_BEGAN_DIAGNOSTICS: AtomicUsize = AtomicUsize::new(0);
 static TOUCH_ENDED_DIAGNOSTICS: AtomicUsize = AtomicUsize::new(0);
 
 fn log_touch_delivery(marker: &str, counter: &AtomicUsize, count: usize) {
-    // Always on (no env flag needed on Android): log the first touches.
+    if !crate::env_flag_cached!("TOUCHHLE_TRACE_TOUCHES") {
+        return;
+    }
     let sequence = counter.fetch_add(1, Ordering::Relaxed) + 1;
-    if sequence <= 60 {
+    if sequence <= 12 {
         log!(
             "{} #{} delivered to UIKit ({} touch(es))",
             marker,
@@ -953,6 +955,39 @@ fn touchhle_find_cocos_touch_target(env: &mut Environment, root: id) -> id {
     }
 }
 
+fn touchhle_dump_view_tree(env: &mut Environment, view: id, depth: usize, budget: &mut usize) {
+    if view == nil || *budget == 0 || depth > 6 {
+        return;
+    }
+    *budget -= 1;
+    let class: crate::objc::Class = msg![env; view class];
+    let class_name = env.objc.get_class_name(class).to_owned();
+    let frame: CGRect = msg![env; view frame];
+    let bounds: CGRect = msg![env; view bounds];
+    let hidden: bool = msg![env; view isHidden];
+    let alpha: f32 = msg![env; view alpha];
+    let interactive: bool = msg![env; view isUserInteractionEnabled];
+    let transform: crate::frameworks::core_graphics::cg_affine_transform::CGAffineTransform = msg![env; view transform];
+    log!(
+        "TOUCH-TREE {}{:?} {} frame={:?} bounds={:?} hidden={} alpha={} interactive={} transform={:?}",
+        "  ".repeat(depth),
+        view,
+        class_name,
+        frame,
+        bounds,
+        hidden,
+        alpha,
+        interactive,
+        transform
+    );
+    let subviews: id = msg![env; view subviews];
+    let count: NSUInteger = msg![env; subviews count];
+    for index in 0..count {
+        let child: id = msg![env; subviews objectAtIndex:index];
+        touchhle_dump_view_tree(env, child, depth + 1, budget);
+    }
+}
+
 fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
     let pool: id = msg_class![env;
         NSAutoreleasePool new];
@@ -1158,13 +1193,26 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
             );
         }
 
-        if true {
+        if crate::env_flag_cached!("TOUCHHLE_TRACE_TOUCHES") {
             static TARGETS: AtomicUsize = AtomicUsize::new(0);
-            if TARGETS.fetch_add(1, Ordering::Relaxed) < 60 {
+            if TARGETS.fetch_add(1, Ordering::Relaxed) < 12 {
                 let class: crate::objc::Class = msg![env; view class];
                 let class_name = env.objc.get_class_name(class).to_owned();
                 log!("TOUCH-TARGET window={:?} view={:?} class={} point={:?}",
                     window, view, class_name, location_in_window);
+                {
+                    let screen: id = msg_class![env; UIScreen mainScreen];
+                    let screen_bounds: CGRect = msg![env; screen bounds];
+                    let window_bounds: CGRect = msg![env; window bounds];
+                    let view_bounds: CGRect = msg![env; view bounds];
+                    let view_frame: CGRect = msg![env; view frame];
+                    let view_transform: crate::frameworks::core_graphics::cg_affine_transform::CGAffineTransform = msg![env; view transform];
+                    let in_view: CGPoint = msg![env; view convertPoint:location_in_window fromView:window];
+                    log!(
+                        "TOUCH-GEOM raw_location={:?} in_window={:?} in_view={:?} screen={:?} window={:?} view_bounds={:?} view_frame={:?} view_transform={:?}",
+                        location, location_in_window, in_view, screen_bounds, window_bounds, view_bounds, view_frame, view_transform
+                    );
+                }
                 let children: id = msg![env; window subviews];
                 let count: NSUInteger = msg![env; children count];
                 for index in 0..count.min(12) {
@@ -1181,6 +1229,17 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
             }
         }
 
+        if crate::env_flag_cached!("TOUCHHLE_TRACE_TOUCHES") {
+            static TREE_DUMPS: AtomicUsize = AtomicUsize::new(0);
+            let class: crate::objc::Class = msg![env; view class];
+            if env.objc.get_class_name(class) == "EAGLView"
+                && TREE_DUMPS.fetch_add(1, Ordering::Relaxed) < 3
+            {
+                log!("TOUCH-TREE dump for a touch that hit EAGLView {:?} (window {:?}):", view, window);
+                let mut budget = 40usize;
+                touchhle_dump_view_tree(env, window, 0, &mut budget);
+            }
+        }
         let is_multi_touch_enabled: bool = msg![env; view isMultipleTouchEnabled];
         if !is_multi_touch_enabled
             && !touchhle_cocos_should_allow_multitouch(env, view)
@@ -1608,7 +1667,7 @@ mod event_dispatch_tests {
         let window_class = subclass(&mut env, "UIWindow", "TouchDispatchWindow");
         let view_class = subclass(&mut env, "UIView", "TouchDispatchView");
         let types = env.mem.alloc_and_write_cstr(b"v@:@");
-        let event_selector = env.objc.lookup_selector_or_register("sendEvent:", &mut env.mem);
+        let event_selector = env.objc.lookup_selector("sendEvent:").unwrap();
         let imp = env.dyld.create_guest_function(
             &mut env.mem,
             "[test application event]",
@@ -1646,7 +1705,7 @@ mod event_dispatch_tests {
             "touchesMoved:withEvent:",
             "touchesEnded:withEvent:",
         ] {
-            let selector = env.objc.lookup_selector_or_register(name, &mut env.mem);
+            let selector = env.objc.lookup_selector(name).unwrap();
             assert!(class_addMethod(
                 &mut env,
                 view_class,
