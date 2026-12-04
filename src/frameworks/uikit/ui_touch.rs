@@ -932,6 +932,39 @@ fn touchhle_hit_test_skipping_overlays(env: &mut Environment, root: id, point: C
     root
 }
 
+/// Zenonia 4 places a plain full-screen `UIView` above `EAGLView`. Its child
+/// buttons sit outside the touched point, so the standard `hitTest:` still
+/// returns the container, and the game never receives the touch. This helper
+/// walks the hierarchy like [touchhle_hit_test_skipping_overlays], but skips
+/// plain `UIView` containers that have no hit descendant, so the touch falls
+/// through to `EAGLView`. Only used for com.gamevil.zenonia4.
+fn touchhle_hit_test_skipping_plain_containers(env: &mut Environment, root: id, point: CGPoint) -> id {
+    let hidden: bool = msg![env; root isHidden];
+    let uie: bool = msg![env; root isUserInteractionEnabled];
+    let alpha: f32 = msg![env; root alpha];
+    if hidden || !uie || alpha < 0.01 {
+        return nil;
+    }
+    if !msg![env; root pointInside:point withEvent:(nil)] {
+        return nil;
+    }
+    let subviews: id = msg![env; root subviews];
+    let count: NSUInteger = msg![env; subviews count];
+    for i in (0..count).rev() {
+        let child: id = msg![env; subviews objectAtIndex:i];
+        let child_point: CGPoint = msg![env; root convertPoint:point toView:child];
+        let hit = touchhle_hit_test_skipping_plain_containers(env, child, child_point);
+        if hit != nil {
+            return hit;
+        }
+    }
+    let class: crate::objc::Class = msg![env; root class];
+    if env.objc.get_class_name(class) == "UIView" {
+        return nil;
+    }
+    root
+}
+
 fn touchhle_find_cocos_touch_target(env: &mut Environment, root: id) -> id {
     if root == nil {
         return nil;
@@ -1153,6 +1186,22 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
         let keep_empty_overlay_target = env.bundle.bundle_identifier() == "com.gamevil.zenonia3";
         if view != nil && !keep_empty_overlay_target && touchhle_is_empty_overlay(env, view) {
             let deep = touchhle_hit_test_skipping_overlays(env, window, location_in_window);
+            if deep != nil {
+                view = deep;
+            }
+        }
+
+        // Zenonia 4: the plain UIView container above EAGLView swallows taps
+        // (its buttons are off to the side of the touched point). Let the touch
+        // fall through to the game's own view underneath.
+        if view != nil
+            && env.bundle.bundle_identifier() == "com.gamevil.zenonia4"
+            && {
+                let class: crate::objc::Class = msg![env; view class];
+                env.objc.get_class_name(class) == "UIView"
+            }
+        {
+            let deep = touchhle_hit_test_skipping_plain_containers(env, window, location_in_window);
             if deep != nil {
                 view = deep;
             }
