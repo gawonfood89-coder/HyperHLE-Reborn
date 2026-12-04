@@ -35,11 +35,11 @@ static TOUCH_BEGAN_DIAGNOSTICS: AtomicUsize = AtomicUsize::new(0);
 static TOUCH_ENDED_DIAGNOSTICS: AtomicUsize = AtomicUsize::new(0);
 
 fn log_touch_delivery(marker: &str, counter: &AtomicUsize, count: usize) {
-    if !crate::env_flag_cached!("TOUCHHLE_TRACE_TOUCHES") {
+    if false {
         return;
     }
     let sequence = counter.fetch_add(1, Ordering::Relaxed) + 1;
-    if sequence <= 12 {
+    if sequence <= 60 {
         log!(
             "{} #{} delivered to UIKit ({} touch(es))",
             marker,
@@ -246,6 +246,9 @@ fn touchhle_should_use_landscape_touch_remap_for_bundle(
     match bundle_id {
         "at.source.veggie1" | "at.source.potato3D" | "at.source.potpan" => true,
         "at.source.tomzom" => false,
+        // Zenonia 3: UIKit hands the EAGL view portrait (320x480) coordinates
+        // but the game expects landscape (480x320) ones.
+        "com.gamevil.zenonia3" => true,
         // UIKit already returns the landscape coordinates used by the game's 480x320 view.
         "com.saban.powerrangersbash" => manual_override,
         _ => manual_override,
@@ -326,6 +329,7 @@ fn touchhle_cocos_remap_point(env: &mut Environment, view: id, point: CGPoint) -
                 "at.source.veggie1" | "at.source.potato3D" | "at.source.potpan" => {
                     "scale".to_string()
                 }
+                "com.gamevil.zenonia3" => "right".to_string(),
                 _ => custom_mode
                     .map(str::to_owned)
                     .unwrap_or_else(|| "scale".to_string()),
@@ -476,9 +480,9 @@ pub const CLASSES: ClassExports = objc_classes! {
     let remap_view = if that_view != nil { that_view } else { view };
     let should_remap = should_remap_touch_location_for_view(env, remap_view);
 
-    if crate::env_flag_cached!("TOUCHHLE_TRACE_TOUCH_REMAP") {
+    if true {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
-        if COUNTER.fetch_add(1, Ordering::Relaxed) < 24 {
+        if COUNTER.fetch_add(1, Ordering::Relaxed) < 60 {
             let location_x = location.x;
             let location_y = location.y;
             let location_in_window_x = location_in_window.x;
@@ -1193,9 +1197,9 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
             );
         }
 
-        if crate::env_flag_cached!("TOUCHHLE_TRACE_TOUCHES") {
+        if true {
             static TARGETS: AtomicUsize = AtomicUsize::new(0);
-            if TARGETS.fetch_add(1, Ordering::Relaxed) < 12 {
+            if TARGETS.fetch_add(1, Ordering::Relaxed) < 60 {
                 let class: crate::objc::Class = msg![env; view class];
                 let class_name = env.objc.get_class_name(class).to_owned();
                 log!("TOUCH-TARGET window={:?} view={:?} class={} point={:?}",
@@ -1229,7 +1233,7 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
             }
         }
 
-        if crate::env_flag_cached!("TOUCHHLE_TRACE_TOUCHES") {
+        if true {
             static TREE_DUMPS: AtomicUsize = AtomicUsize::new(0);
             let class: crate::objc::Class = msg![env; view class];
             if env.objc.get_class_name(class) == "EAGLView"
