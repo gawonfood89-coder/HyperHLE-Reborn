@@ -33,49 +33,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 static UNTRACKED_TOUCH_WARNS: AtomicUsize = AtomicUsize::new(8);
 static TOUCH_BEGAN_DIAGNOSTICS: AtomicUsize = AtomicUsize::new(0);
 static TOUCH_ENDED_DIAGNOSTICS: AtomicUsize = AtomicUsize::new(0);
-static TOUCH_RECV_DIAGNOSTICS: AtomicUsize = AtomicUsize::new(0);
-
-/// DIAG: before touchesBegan is sent, log what the target view is, whether it
-/// implements touchesBegan:withEvent:, and the responder chain above it.
-/// This shows whether the touch reaches a view that can handle it, and whether
-/// the game has a view controller (nib-created) above the EAGLView.
-fn touchhle_diag_log_touch_receiver(env: &mut Environment, view: id) {
-    let sequence = TOUCH_RECV_DIAGNOSTICS.fetch_add(1, Ordering::Relaxed) + 1;
-    if sequence > 40 {
-        return;
-    }
-    let class_name = touchhle_cocos_view_class_name(env, view);
-    let began_sel = env
-        .objc
-        .lookup_selector("touchesBegan:withEvent:")
-        .unwrap_or_else(|| {
-            env.objc
-                .register_host_selector("touchesBegan:withEvent:".to_string(), &mut env.mem)
-        });
-    let responds: bool = msg![env; view respondsToSelector:began_sel];
-    let uie: bool = msg![env; view isUserInteractionEnabled];
-    let mut chain = String::new();
-    let mut current: id = msg![env; view nextResponder];
-    for _ in 0..4 {
-        if current == nil {
-            chain.push_str(" -> nil");
-            break;
-        }
-        let name = touchhle_cocos_view_class_name(env, current);
-        chain.push_str(" -> ");
-        chain.push_str(&name);
-        current = msg![env; current nextResponder];
-    }
-    log!(
-        "TOUCH-RECV #{} view={:?} class={} responds_touchesBegan={} userInteraction={} chain{}",
-        sequence,
-        view,
-        class_name,
-        responds,
-        uie,
-        chain
-    );
-}
 
 fn log_touch_delivery(marker: &str, counter: &AtomicUsize, count: usize) {
     if false {
@@ -689,7 +646,6 @@ pub(super) fn send_event_to_views(env: &mut Environment, window: id, event: id) 
     for ((view, phase), touches) in groups {
         match phase {
             UITouchPhaseBegan => {
-                touchhle_diag_log_touch_receiver(env, view);
                 () = msg![env; view touchesBegan:touches withEvent:event];
                 super::ui_gesture_recognizer::touches_began(env, view, touches);
                 touchhle_send_cocos_touch_aliases_to_chain(env, view, "began", touches, event);
@@ -976,39 +932,6 @@ fn touchhle_hit_test_skipping_overlays(env: &mut Environment, root: id, point: C
     root
 }
 
-/// Zenonia 4 places a plain full-screen `UIView` above `EAGLView`. Its child
-/// buttons sit outside the touched point, so the standard `hitTest:` still
-/// returns the container, and the game never receives the touch. This helper
-/// walks the hierarchy like [touchhle_hit_test_skipping_overlays], but skips
-/// plain `UIView` containers that have no hit descendant, so the touch falls
-/// through to `EAGLView`. Only used for com.gamevil.zenonia4.
-fn touchhle_hit_test_skipping_plain_containers(env: &mut Environment, root: id, point: CGPoint) -> id {
-    let hidden: bool = msg![env; root isHidden];
-    let uie: bool = msg![env; root isUserInteractionEnabled];
-    let alpha: f32 = msg![env; root alpha];
-    if hidden || !uie || alpha < 0.01 {
-        return nil;
-    }
-    if !msg![env; root pointInside:point withEvent:(nil)] {
-        return nil;
-    }
-    let subviews: id = msg![env; root subviews];
-    let count: NSUInteger = msg![env; subviews count];
-    for i in (0..count).rev() {
-        let child: id = msg![env; subviews objectAtIndex:i];
-        let child_point: CGPoint = msg![env; root convertPoint:point toView:child];
-        let hit = touchhle_hit_test_skipping_plain_containers(env, child, child_point);
-        if hit != nil {
-            return hit;
-        }
-    }
-    let class: crate::objc::Class = msg![env; root class];
-    if env.objc.get_class_name(class) == "UIView" {
-        return nil;
-    }
-    root
-}
-
 fn touchhle_find_cocos_touch_target(env: &mut Environment, root: id) -> id {
     if root == nil {
         return nil;
@@ -1235,19 +1158,37 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
             }
         }
 
-        // Zenonia 4: the plain UIView container above EAGLView swallows taps
-        // (its buttons are off to the side of the touched point). Let the touch
-        // fall through to the game's own view underneath.
-        if view != nil
-            && env.bundle.bundle_identifier() == "com.gamevil.zenonia4"
-            && {
-                let class: crate::objc::Class = msg![env; view class];
-                env.objc.get_class_name(class) == "UIView"
-            }
-        {
-            let deep = touchhle_hit_test_skipping_plain_containers(env, window, location_in_window);
-            if deep != nil {
-                view = deep;
+        // Zenonia 4: the game's controller view is a plain UIView laid out for
+        // portrait (320x480) inside the rotated landscape root, so it covers
+        // only part of the screen and the rest of the touches fall through to
+        // EAGLView, which ignores them. Hand those touches to the plain UIView
+        // that sits next to EAGLView instead.
+        if view != nil && env.bundle.bundle_identifier() == "com.gamevil.zenonia4" {
+            let hit_class: crate::objc::Class = msg![env; view class];
+            if env.objc.get_class_name(hit_class) == "EAGLView" {
+                let parent: id = msg![env; view superview];
+                if parent != nil {
+                    let siblings: id = msg![env; parent subviews];
+                    let sibling_count: NSUInteger = msg![env; siblings count];
+                    for i in (0..sibling_count).rev() {
+                        let sibling: id = msg![env; siblings objectAtIndex:i];
+                        if sibling == view {
+                            continue;
+                        }
+                        let sibling_class: crate::objc::Class = msg![env; sibling class];
+                        if env.objc.get_class_name(sibling_class) != "UIView" {
+                            continue;
+                        }
+                        let sibling_hidden: bool = msg![env; sibling isHidden];
+                        let sibling_interactive: bool = msg![env; sibling isUserInteractionEnabled];
+                        if sibling_hidden || !sibling_interactive {
+                            continue;
+                        }
+                        log!("Zenonia4: redirecting touch from EAGLView {:?} to controller view {:?}", view, sibling);
+                        view = sibling;
+                        break;
+                    }
+                }
             }
         }
 
