@@ -1161,18 +1161,28 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
         // Zenonia 4: the game's controller view is a plain UIView laid out for
         // portrait (320x480) inside the rotated landscape root, so it covers
         // only part of the screen and the rest of the touches fall through to
-        // EAGLView, which ignores them. Hand those touches to the plain UIView
-        // that sits next to EAGLView instead.
+        // EAGLView, which ignores them. Also, the game's full-screen
+        // "UITransparentView" (Gamevil Live overlay) swallows touches in the
+        // middle of the screen. Hand both kinds of touch to the plain UIView
+        // that sits next to EAGLView, which is where the game reads its input.
         if view != nil && env.bundle.bundle_identifier() == "com.gamevil.zenonia4" {
             let hit_class: crate::objc::Class = msg![env; view class];
-            if env.objc.get_class_name(hit_class) == "EAGLView" {
-                let parent: id = msg![env; view superview];
+            let hit_name = env.objc.get_class_name(hit_class).to_owned();
+            let gl_view: id = if hit_name == "EAGLView" {
+                view
+            } else if hit_name == "UITransparentView" {
+                touchhle_find_cocos_touch_target(env, window)
+            } else {
+                nil
+            };
+            if gl_view != nil {
+                let parent: id = msg![env; gl_view superview];
                 if parent != nil {
                     let siblings: id = msg![env; parent subviews];
                     let sibling_count: NSUInteger = msg![env; siblings count];
                     for i in (0..sibling_count).rev() {
                         let sibling: id = msg![env; siblings objectAtIndex:i];
-                        if sibling == view {
+                        if sibling == gl_view {
                             continue;
                         }
                         let sibling_class: crate::objc::Class = msg![env; sibling class];
@@ -1184,7 +1194,7 @@ fn handle_touches_down(env: &mut Environment, map: HashMap<FingerId, Coords>) {
                         if sibling_hidden || !sibling_interactive {
                             continue;
                         }
-                        log!("Zenonia4: redirecting touch from EAGLView {:?} to controller view {:?}", view, sibling);
+                        log!("Zenonia4: redirecting touch from {} {:?} to controller view {:?}", hit_name, view, sibling);
                         view = sibling;
                         break;
                     }
