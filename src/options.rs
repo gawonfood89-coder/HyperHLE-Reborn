@@ -306,6 +306,9 @@ pub struct Options {
     /// (app picker, in-game UIKit HUDs). Layer bitmaps and the compositor
     /// framebuffer are rendered at N times their point size.
     pub ui_scale: NonZeroU32,
+    /// `--mirror-mode`: mirror the screen left-to-right (미러모드). Display only;
+    /// touch input is not changed. Use when a game's picture is mirrored.
+    pub mirror_display_x: bool,
     pub deadzone: f32,
     pub analog_stick_tilt_controls: bool,
     pub x_tilt_range: f32,
@@ -554,6 +557,7 @@ impl Default for Options {
             ios_es2_direct_present: false,
             scale_hack: NonZeroU32::new(1).unwrap(),
             ui_scale: NonZeroU32::new(2).unwrap(),
+            mirror_display_x: false,
             analog_stick_tilt_controls: true,
             deadzone: 0.1,
             x_tilt_range: 60.0,
@@ -756,6 +760,8 @@ impl Options {
             self.ui_scale = value
                 .parse()
                 .map_err(|_| "Invalid UI scale factor".to_string())?;
+        } else if arg == "--mirror-mode" {
+            self.mirror_display_x = true;
         } else if arg == "--disable-analog-stick-tilt-controls" {
             self.analog_stick_tilt_controls = false;
         } else if arg == "--enable-analog-stick-tilt-controls" {
