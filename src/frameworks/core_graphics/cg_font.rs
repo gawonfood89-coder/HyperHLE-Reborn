@@ -82,10 +82,21 @@ pub fn is_data_provider_font(env: &mut Environment, font: CGFontRef) -> bool {
 // =========================================================================
 
 fn font_from_name(env: &mut Environment, name: CFStringRef) -> id {
-    if name == nil {
-        return nil;
-    }
-    let name = ns_string::to_rust_string(env, name).into_owned();
+    // Some apps (e.g. Zenonia 4 after switching language) pass a NULL or empty
+    // font name and then retry forever while CGFontCreateWithFontName returns
+    // NULL, which hangs the game. Fall back to a CJK-capable default font
+    // instead of failing.
+    let name = if name == nil {
+        "AppleGothic".to_string()
+    } else {
+        let n = ns_string::to_rust_string(env, name).into_owned();
+        if n.is_empty() {
+            "AppleGothic".to_string()
+        } else {
+            n
+        }
+    };
+    log!("CGFontCreateWithFontName: requested font name {:?}", name);
     crate::frameworks::uikit::ui_font::new_uifont_with_name(env, &name, 12.0)
 }
 
