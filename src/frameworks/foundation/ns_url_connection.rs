@@ -193,7 +193,11 @@ fn start_connection(env: &mut crate::Environment, connection: id) {
         return;
     }
 
-    if fake_network_success_enabled() {
+    // With network access disabled, answer every non-local request with an
+    // empty-JSON HTTP 200 response instead of a -1009 failure. Some games
+    // (e.g. Zenonia 5's Gamevil SDK) mishandle the failure path and hang on
+    // their loading screen; a "successful" empty reply lets them continue.
+    if fake_network_success_enabled() || !env.options.network_access {
         let selector = env
             .objc
             .lookup_selector("_touchHLE_deliverSuccess")
