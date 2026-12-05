@@ -13,8 +13,10 @@ use std::time::{Duration, Instant};
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-/// Set from `--mirror-x`. When true, the final picture is flipped left-to-right.
+/// Set from `--mirror-mode`. When true, the final picture is flipped left-to-right.
 pub static MIRROR_DISPLAY_X: AtomicBool = AtomicBool::new(false);
+/// Set from `--rotate-180`. When true, the final picture is turned 180 degrees.
+pub static ROTATE_DISPLAY_180: AtomicBool = AtomicBool::new(false);
 
 pub struct FpsCounter {
     time: Instant,
@@ -181,6 +183,12 @@ pub unsafe fn present_frame(
         let flip_u = Matrix::<4>::from(&Matrix::scale_2d(-1.0, 1.0))
             .multiply(&Matrix::translate_3d(1.0, 0.0, 0.0));
         centered_rotation = centered_rotation.multiply(&flip_u);
+    }
+    if ROTATE_DISPLAY_180.load(Ordering::Relaxed) {
+        // Turn the picture 180 degrees about its centre: u -> 1 - u, v -> 1 - v.
+        let turn = Matrix::<4>::from(&Matrix::scale_2d(-1.0, -1.0))
+            .multiply(&Matrix::translate_3d(1.0, 1.0, 0.0));
+        centered_rotation = centered_rotation.multiply(&turn);
     }
     gles.MatrixMode(gles11::TEXTURE);
     gles.LoadMatrixf(centered_rotation.columns().as_ptr() as *const _);
