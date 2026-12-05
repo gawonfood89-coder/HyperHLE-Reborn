@@ -747,7 +747,11 @@ fn get_font(env: &mut Environment, kind: FontKind, text: &str) -> Font {
 /// Unicode fallbacks when the requested font cannot map the text.
 pub fn font_for_text(env: &mut Environment, obj: id, text: &str) -> Option<Font> {
     if !is_uifont(env, obj) {
-        return None;
+        // Some apps (e.g. Chronicles of Inotia) end up with a nil or non-UIFont
+        // object here. Returning None made callers use plain Liberation Sans,
+        // which has no Hangul/CJK glyphs (text shows as boxes). Use the normal
+        // sans font with the built-in Unicode fallbacks instead.
+        return Some(get_font(env, FontKind::SansRegular, text));
     }
     let (kind, custom) = {
         let host = env.objc.borrow::<UIFontHostObject>(obj);
