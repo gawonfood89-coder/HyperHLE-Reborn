@@ -87,7 +87,14 @@ macro_rules! echo {
 
             #[cfg(target_os = "android")]
             {
-                sdl2::log::log(&formatted_str);
+                // sdl2::log::log() builds a C string and panics if the message
+                // contains a NUL byte. Apps can NSLog() strings with embedded
+                // NULs (Zenonia 5 does), so strip them for the system log only.
+                if formatted_str.contains('\0') {
+                    sdl2::log::log(&formatted_str.replace('\0', ""));
+                } else {
+                    sdl2::log::log(&formatted_str);
+                }
             }
             #[cfg(not(target_os = "android"))]
             eprintln!("{}", formatted_str);
