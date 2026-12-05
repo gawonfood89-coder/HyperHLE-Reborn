@@ -271,6 +271,19 @@ fn classify_fullscreen_layer_transform(
     .then_some(FullscreenLayerTransform::DeviceRotation)
 }
 
+/// A layer that fills the screen except for a 20pt strip at the top. Some
+/// games lay out their GL view for a visible status bar even though the
+/// bundle hides it (`UIStatusBarHidden`); in that case the strip is not
+/// meaningful and the layer should still count as full-screen.
+fn fullscreen_frame_below_hidden_status_bar(frame: CGRect, screen: CGRect) -> bool {
+    const STATUS_BAR_HEIGHT: f32 = 20.0;
+    const TOLERANCE: f32 = 0.01;
+    nearly_equal(frame.origin.x, screen.origin.x, TOLERANCE)
+        && nearly_equal(frame.origin.y, screen.origin.y + STATUS_BAR_HEIGHT, TOLERANCE)
+        && nearly_equal(frame.size.width, screen.size.width, TOLERANCE)
+        && nearly_equal(frame.size.height, screen.size.height - STATUS_BAR_HEIGHT, TOLERANCE)
+}
+
 fn fullscreen_frame_matches_screen(frame: CGRect, screen: CGRect) -> bool {
     let CGRect {
         origin: frame_origin,
@@ -318,6 +331,11 @@ pub fn find_fullscreen_eagl_layer(env: &mut Environment) -> id {
     let screen_bounds: CGRect = {
         let screen: id = msg_class![env; UIScreen mainScreen];
         msg![env; screen bounds]
+    };
+
+    let status_bar_hidden: bool = {
+        let app: id = msg_class![env; UIApplication sharedApplication];
+        msg![env; app isStatusBarHidden]
     };
 
     let Some(orientation) = env.window.as_ref().map(|window| window.current_rotation()) else {
@@ -375,7 +393,10 @@ pub fn find_fullscreen_eagl_layer(env: &mut Environment) -> id {
             }
             _ => false,
         };
-        if !fullscreen_frame_matches_screen(layer_frame, screen_bounds)
+        let frame_is_fullscreen = fullscreen_frame_matches_screen(layer_frame, screen_bounds)
+            || (status_bar_hidden
+                && fullscreen_frame_below_hidden_status_bar(layer_frame, screen_bounds));
+        if !frame_is_fullscreen
             || layer_bounds.origin != (CGPoint { x: 0.0, y: 0.0 })
             || anchor_point != (CGPoint { x: 0.5, y: 0.5 })
             || hidden
