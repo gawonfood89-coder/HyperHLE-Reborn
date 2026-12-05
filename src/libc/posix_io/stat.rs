@@ -276,6 +276,12 @@ pub(crate) fn stat(env: &mut Environment, path: ConstPtr<u8>, buf: MutPtr<stat>)
         set_errno(env, ENOENT);
         return -1;
     }
+    {
+        let diag = String::from_utf8_lossy(env.mem.cstr_at(path)).into_owned();
+        if diag.contains("Documents") || diag.contains(".dat") {
+            log!("SAVEDIAG stat({:?})", diag);
+        }
+    }
 
     // Делаем путь владеемой строкой (String), чтобы «отвязать» нас от
     // заимствования env.mem до вызова env.mem.write() в конце.
