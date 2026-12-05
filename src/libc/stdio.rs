@@ -160,7 +160,12 @@ fn fopen(env: &mut Environment, filename: ConstPtr<u8>, mode: ConstPtr<u8>) -> M
         }
     };
 
-    match posix_io::open_direct(env, filename, flags) {
+    let diag_path = String::from_utf8_lossy(env.mem.cstr_at(filename)).into_owned();
+    let diag_fd = posix_io::open_direct(env, filename, flags);
+    if diag_path.contains("Documents") || diag_path.contains("Library") || diag_path.contains(".dat") {
+        log!("SAVEDIAG fopen({:?}, flags={:#x}) -> fd {}", diag_path, flags, diag_fd);
+    }
+    match diag_fd {
         -1 => Ptr::null(),
         fd => {
             let res = env.mem.alloc_and_write(FILE { fd });
