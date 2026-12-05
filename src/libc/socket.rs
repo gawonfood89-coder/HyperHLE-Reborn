@@ -236,7 +236,7 @@ fn socket(env: &mut Environment, domain: i32, type_: i32, protocol: i32) -> File
     // errno is set on every failure path below.
     set_errno(env, 0);
     if !env.options.network_access {
-        log_dbg!(
+        log!(
             "Network access is disabled, socket({}, {}, {}) => -1",
             domain,
             type_,

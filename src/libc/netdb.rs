@@ -391,6 +391,18 @@ fn gethostbyname(env: &mut Environment, name: ConstPtr<u8>) -> MutPtr<u8> {
                 );
                 host_ip.octets()
             }
+            // Offline mode: pretend Gamevil's game servers resolve, so the game
+            // proceeds to open a socket (which then fails with ENETUNREACH)
+            // instead of getting stuck on its DNS-failure path.
+            _ if !env.options.network_access
+                && hostname.to_lowercase().ends_with(".gamevil.com") =>
+            {
+                log!(
+                    "gethostbyname(\"{}\"): offline -> fake address 10.255.255.1",
+                    hostname
+                );
+                [10, 255, 255, 1]
+            }
             _ => {
                 if !env.options.network_access {
                     log!(
