@@ -11,7 +11,10 @@ use super::GLES;
 use crate::matrix::Matrix;
 use std::time::{Duration, Instant};
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+/// Set from `--mirror-x`. When true, the final picture is flipped left-to-right.
+pub static MIRROR_DISPLAY_X: AtomicBool = AtomicBool::new(false);
 
 pub struct FpsCounter {
     time: Instant,
@@ -171,7 +174,14 @@ pub unsafe fn present_frame(
     // linear-algebra terms (other is applied AFTER self), so to get
     // `from_center · r · to_center` we chain in the order
     // to_center.multiply(&r).multiply(&from_center).
-    let centered_rotation = to_center.multiply(&r).multiply(&from_center);
+    let mut centered_rotation = to_center.multiply(&r).multiply(&from_center);
+    if MIRROR_DISPLAY_X.load(Ordering::Relaxed) {
+        // Flip texture u -> 1 - u after the rotation: the picture is mirrored
+        // left-to-right on screen. Touch coordinates are unaffected.
+        let flip_u = Matrix::<4>::from(&Matrix::scale_2d(-1.0, 1.0))
+            .multiply(&Matrix::translate_3d(1.0, 0.0, 0.0));
+        centered_rotation = centered_rotation.multiply(&flip_u);
+    }
     gles.MatrixMode(gles11::TEXTURE);
     gles.LoadMatrixf(centered_rotation.columns().as_ptr() as *const _);
     }
