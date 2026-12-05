@@ -588,6 +588,10 @@ impl Environment {
             options.mirror_display_x,
             std::sync::atomic::Ordering::Relaxed,
         );
+        crate::gles::present::ROTATE_DISPLAY_180.store(
+            options.rotate_display_180,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         if options.initial_orientation == window::DeviceOrientation::Portrait && !portrait_supported
         {
             if let Some(&non_portrait_orientation) = bundle

@@ -309,6 +309,9 @@ pub struct Options {
     /// `--mirror-mode`: mirror the screen left-to-right (미러모드). Display only;
     /// touch input is not changed. Use when a game's picture is mirrored.
     pub mirror_display_x: bool,
+    /// `--rotate-180`: turn the final picture 180 degrees. Display only; touch
+    /// input is not changed.
+    pub rotate_display_180: bool,
     pub deadzone: f32,
     pub analog_stick_tilt_controls: bool,
     pub x_tilt_range: f32,
@@ -558,6 +561,7 @@ impl Default for Options {
             scale_hack: NonZeroU32::new(1).unwrap(),
             ui_scale: NonZeroU32::new(2).unwrap(),
             mirror_display_x: false,
+            rotate_display_180: false,
             analog_stick_tilt_controls: true,
             deadzone: 0.1,
             x_tilt_range: 60.0,
@@ -762,6 +766,8 @@ impl Options {
                 .map_err(|_| "Invalid UI scale factor".to_string())?;
         } else if arg == "--mirror-mode" {
             self.mirror_display_x = true;
+        } else if arg == "--rotate-180" {
+            self.rotate_display_180 = true;
         } else if arg == "--disable-analog-stick-tilt-controls" {
             self.analog_stick_tilt_controls = false;
         } else if arg == "--enable-analog-stick-tilt-controls" {
