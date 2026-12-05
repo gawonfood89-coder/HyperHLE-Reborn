@@ -584,6 +584,10 @@ impl Environment {
         let portrait_supported = bundle
             .supported_interface_orientations()
             .contains(&"UIInterfaceOrientationPortrait");
+        crate::gles::present::MIRROR_DISPLAY_X.store(
+            options.mirror_display_x,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         if options.initial_orientation == window::DeviceOrientation::Portrait && !portrait_supported
         {
             if let Some(&non_portrait_orientation) = bundle
