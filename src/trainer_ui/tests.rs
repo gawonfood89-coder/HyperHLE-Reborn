@@ -303,18 +303,18 @@ fn speed_controls_latch_clamp_and_reset_without_memory_commands() {
     assert_eq!(ui.speed, Speed::Normal);
     assert_eq!(ui.take_speed_request(), None);
     activate_widget(&mut ui, W_SPEED_DOWN);
-    assert_eq!(ui.take_speed_request(), Some(Speed::Half));
+    assert_eq!(ui.take_speed_request(), Some(Speed::from_tenths(9)));
     assert_eq!(ui.take_speed_request(), None);
     activate_widget(&mut ui, W_SPEED_DOWN);
     activate_widget(&mut ui, W_SPEED_DOWN);
-    assert_eq!(ui.take_speed_request(), Some(Speed::Quarter));
-    for _ in 0..8 {
+    assert_eq!(ui.take_speed_request(), Some(Speed::from_tenths(7)));
+    for _ in 0..20 {
         activate_widget(&mut ui, W_SPEED_UP);
     }
-    assert_eq!(ui.take_speed_request(), Some(Speed::Quadruple));
+    assert_eq!(ui.take_speed_request(), Some(Speed::from_tenths(Speed::MAX_TENTHS)));
     activate_widget(&mut ui, W_CLOSE);
     activate_widget(&mut ui, W_BUTTON);
-    assert_eq!(ui.speed, Speed::Quadruple);
+    assert_eq!(ui.speed, Speed::from_tenths(Speed::MAX_TENTHS));
     assert_eq!(ui.take_speed_request(), None);
     ui.bulk_preview = true;
     activate_widget(&mut ui, W_SPEED_RESET);
