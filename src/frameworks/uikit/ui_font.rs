@@ -143,7 +143,14 @@ fn resolve_legacy_chinese_font_face(name: &str) -> FontFace {
     match name {
         "ArialUnicodeMS" | "Arial Unicode MS" | "STHeitiSC-Light" | "STHeitiSC-Medium"
         | "STHeitiSC-Regular" | "STHeitiTC-Light" | "STHeitiTC-Medium" | "STHeiti-Light"
-        | "STHeiti-Medium" => FontFace::SimplifiedChinese,
+        | "STHeiti-Medium"
+        // Korean / Japanese iOS system fonts. The bundled Liberation fonts
+        // have no Hangul or kana, so Core Graphics glyph IDs obtained for
+        // these text runs must come from the CJK font from the start.
+        | "AppleGothic" | "AppleSDGothicNeo-Regular" | "AppleSDGothicNeo-Medium"
+        | "AppleSDGothicNeo-Bold" | "AppleSDGothicNeo-Light" | "AppleSDGothicNeo-SemiBold"
+        | "HiraKakuProN-W3" | "HiraKakuProN-W6" | "HiraKakuPro-W3" | "HiraKakuPro-W6"
+        | "HiraginoSans-W3" | "HiraginoSans-W6" => FontFace::SimplifiedChinese,
         _ => FontFace::BuiltIn(get_equivalent_font(name).unwrap_or(FontKind::SansRegular)),
     }
 }
