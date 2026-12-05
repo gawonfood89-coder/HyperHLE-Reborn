@@ -74,10 +74,12 @@ fn generate_uuid_bytes(_env: &mut Environment) -> CFUUIDBytes {
     // a single session.
     static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let count = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let seed = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos() as u64
+    // Deterministic on purpose: the emulator's Keychain stub cannot remember
+    // the device/app UUID that games such as Zenonia 4 store there, so a
+    // time-seeded UUID changed on every launch and made the game reject its
+    // own save data. The same call order now gives the same UUIDs each run.
+    let _ = (SystemTime::now(), UNIX_EPOCH);
+    let seed = 0x5A3C_9E17_D2B4_41F0u64
         ^ (count
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407));
