@@ -846,6 +846,30 @@ fn CTFontCopyFullName(env: &mut Environment, font: CTFontRef) -> id {
     }
 }
 
+/// `CFStringRef CTFontCopyDisplayName(CTFontRef font)`
+/// Previously unimplemented (returned 0), which made Zenonia 4 call
+/// CGFontCreateWithFontName(NULL) in an endless loop.
+fn CTFontCopyDisplayName(env: &mut Environment, font: CTFontRef) -> id {
+    CTFontCopyFullName(env, font)
+}
+
+/// `CTFontRef CTFontCreateForString(CTFontRef currentFont, CFStringRef string,
+///                                  CFRange range)`
+/// Returns the same font (our font fallback already picks a CJK font
+/// when needed) instead of 0.
+fn CTFontCreateForString(
+    env: &mut Environment,
+    font: CTFontRef,
+    _string: id,
+    _location: i32,
+    _length: i32,
+) -> CTFontRef {
+    if font.is_null() {
+        return font;
+    }
+    retain(env, font)
+}
+
 fn CTFontGetSymbolicTraits(env: &mut Environment, font: CTFontRef) -> u32 {
     let ui = ui_font_for_ct_font(env, font);
     font_from_uifont(env, ui).map_or(0, |face| face.symbolic_traits())
@@ -1874,7 +1898,7 @@ fn CTFontGetAdvancesForGlyphs(
     for i in 0..count as u32 {
         let glyph_id: CGGlyph = env.mem.read(glyphs + i);
         let advance = CTFontGetMatrix(env, font).apply_to_size(CGSize {
-            width: font_obj.glyph_advance_at_size(GlyphId(glyph_id), size, fix_text(env)),
+            width: font_obj.glyph_advance_at_size(GlyphId(glyph_id), size, true),
             height: 0.0,
         });
         let advance_pt = advance.width as f64;
@@ -1910,7 +1934,7 @@ fn CTFontGetBoundingRectsForGlyphs(
     for index in 0..count as u32 {
         let glyph = env.mem.read(glyphs + index);
         let (x, y, width, height) =
-            font_obj.glyph_bbox_at_size(GlyphId(glyph), size, fix_text(env));
+            font_obj.glyph_bbox_at_size(GlyphId(glyph), size, true);
         let rect = CTFontGetMatrix(env, font).apply_to_rect(CGRect {
             origin: CGPoint { x, y },
             size: CGSize { width, height },
@@ -2686,6 +2710,8 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(CTRunGetStringIndices(_, _, _)),
     export_c_func!(CTFontCopyFamilyName(_)),
     export_c_func!(CTFontCopyFullName(_)),
+    export_c_func!(CTFontCopyDisplayName(_)),
+    export_c_func!(CTFontCreateForString(_, _, _, _)),
     export_c_func!(CTFontCopyFontDescriptor(_)),
     export_c_func!(CTFontDescriptorCreateCopyWithAttributes(_, _)),
     export_c_func!(CTFontGetSymbolicTraits(_)),
