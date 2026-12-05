@@ -8,42 +8,43 @@
 
 use std::time::{Duration, Instant, SystemTime};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Speed {
-    Quarter,
-    Half,
-    #[default]
-    Normal,
-    Double,
-    Quadruple,
+/// Guest game speed, stored in tenths: 1 is 0.1x, 10 is 1x, 20 is 2.0x.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Speed(u8);
+
+impl Default for Speed {
+    fn default() -> Self {
+        Self::Normal
+    }
 }
 
 impl Speed {
-    const ALL: [Self; 5] = [Self::Quarter, Self::Half, Self::Normal, Self::Double, Self::Quadruple];
+    pub const MIN_TENTHS: u8 = 1;
+    pub const MAX_TENTHS: u8 = 20;
+
+    #[allow(non_upper_case_globals)]
+    pub const Normal: Speed = Speed(10);
+
+    pub const fn from_tenths(tenths: u8) -> Self {
+        Speed(tenths)
+    }
 
     pub fn multiplier(self) -> f64 {
-        match self {
-            Self::Quarter => 0.25,
-            Self::Half => 0.5,
-            Self::Normal => 1.0,
-            Self::Double => 2.0,
-            Self::Quadruple => 4.0,
-        }
+        f64::from(self.0) / 10.0
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Quarter => "0.25x",
-            Self::Half => "0.5x",
-            Self::Normal => "1x",
-            Self::Double => "2x",
-            Self::Quadruple => "4x",
-        }
+    pub fn label(self) -> String {
+        format!("{}.{}x", self.0 / 10, self.0 % 10)
     }
 
+    /// Move one tenth faster or slower, clamped to 0.1x..=2.0x.
     pub fn step(self, faster: bool) -> Self {
-        let i = Self::ALL.iter().position(|&s| s == self).unwrap();
-        Self::ALL[if faster { (i + 1).min(4) } else { i.saturating_sub(1) }]
+        let tenths = if faster {
+            (self.0 + 1).min(Self::MAX_TENTHS)
+        } else {
+            self.0.saturating_sub(1).max(Self::MIN_TENTHS)
+        };
+        Speed(tenths)
     }
 }
 
@@ -130,15 +131,16 @@ mod tests {
         let start = Instant::now();
         let wall = SystemTime::UNIX_EPOCH + Duration::from_secs(1000);
         let mut clock = GuestClock::at(start, wall);
-        for speed in Speed::ALL {
+        for tenths in [Speed::MIN_TENTHS, 5, 10, 15, Speed::MAX_TENTHS] {
+            let speed = Speed::from_tenths(tenths);
             clock.set_speed_at(speed, start);
             assert_eq!(clock.guest_anchor, start);
             assert_eq!(clock.wall_anchor, wall);
             assert_eq!(clock.elapsed_at(start + Duration::from_secs(4)),
                        Duration::from_secs_f64(4.0 * speed.multiplier()));
         }
-        clock.set_speed_at(Speed::Double, start);
-        clock.set_speed_at(Speed::Half, start + Duration::from_secs(10));
+        clock.set_speed_at(Speed::from_tenths(20), start);
+        clock.set_speed_at(Speed::from_tenths(5), start + Duration::from_secs(10));
         assert_eq!(clock.guest_anchor, start + Duration::from_secs(20));
         assert_eq!(clock.wall_anchor, wall + Duration::from_secs(20));
         clock.set_speed_at(Speed::Normal, start + Duration::from_secs(14));
@@ -151,10 +153,10 @@ mod tests {
         let start = Instant::now();
         let mut clock = GuestClock::at(start, SystemTime::UNIX_EPOCH);
         let due = start + Duration::from_secs(10);
-        clock.set_speed_at(Speed::Double, start + Duration::from_secs(2));
+        clock.set_speed_at(Speed::from_tenths(20), start + Duration::from_secs(2));
         assert_eq!(clock.host_deadline_at(due, start + Duration::from_secs(2)),
                    start + Duration::from_secs(6));
-        clock.set_speed_at(Speed::Half, start + Duration::from_secs(4));
+        clock.set_speed_at(Speed::from_tenths(5), start + Duration::from_secs(4));
         assert_eq!(clock.host_deadline_at(due, start + Duration::from_secs(4)),
                    start + Duration::from_secs(12));
         assert_eq!(clock.host_deadline_at(due, start + Duration::from_secs(13)),
@@ -162,11 +164,12 @@ mod tests {
     }
 
     #[test]
-    fn speed_buttons_are_bounded_and_new_clock_is_normal() {
-        assert_eq!(Speed::Quarter.step(false), Speed::Quarter);
-        assert_eq!(Speed::Quadruple.step(true), Speed::Quadruple);
-        assert_eq!(Speed::Normal.step(false), Speed::Half);
-        assert_eq!(Speed::Normal.step(true), Speed::Double);
+    fn speed_buttons_are_bounded_in_tenths_and_new_clock_is_normal() {
+        assert_eq!(Speed::from_tenths(1).step(false), Speed::from_tenths(1));
+        assert_eq!(Speed::from_tenths(20).step(true), Speed::from_tenths(20));
+        assert_eq!(Speed::Normal.step(false), Speed::from_tenths(9));
+        assert_eq!(Speed::Normal.step(true), Speed::from_tenths(11));
+        assert_eq!(Speed::from_tenths(15).label(), "1.5x");
         assert_eq!(GuestClock::new().speed(), Speed::Normal);
     }
 }
