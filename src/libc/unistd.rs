@@ -141,6 +141,12 @@ fn access_mode_is_valid(mode: i32) -> bool {
 }
 
 fn access(env: &mut Environment, path: ConstPtr<u8>, mode: i32) -> i32 {
+    if !path.is_null() {
+        let diag = String::from_utf8_lossy(env.mem.cstr_at(path)).into_owned();
+        if diag.contains("Documents") || diag.contains(".dat") {
+            log!("SAVEDIAG access({:?}, mode={})", diag, mode);
+        }
+    }
     let binding = match env.mem.cstr_at_utf8(path) {
         Ok(s) => s.to_owned(),
         Err(bytes) => {
@@ -244,7 +250,12 @@ pub(crate) fn unlink(env: &mut Environment, path: ConstPtr<u8>) -> i32 {
     log_dbg!("unlink({:?} '{}')", path, path_owned);
 
     match env.fs.remove(guest_path) {
-        Ok(()) => 0,
+        Ok(()) => {
+            if path_owned.contains("Documents") || path_owned.contains(".dat") {
+                log!("SAVEDIAG unlink({:?}) succeeded (file existed and was deleted)", path_owned);
+            }
+            0
+        }
         Err(e) => {
             let errno = match e {
                 FsError::DoesNotExist | FsError::NonexistentParentDir => ENOENT,
