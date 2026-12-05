@@ -311,6 +311,7 @@ pub fn find_fullscreen_eagl_layer(env: &mut Environment) -> id {
         }
     }
     let Some(top_window) = top_window else {
+        log!("FULLSCREEN-DIAG: no visible non-zero-sized UIWindow (windows={})", window_count);
         return nil;
     };
 
@@ -381,7 +382,8 @@ pub fn find_fullscreen_eagl_layer(env: &mut Environment) -> id {
             || opacity != 1.0
             || !transform_is_usable
         {
-            if crate::env_flag_cached!("TOUCHHLE_TRACE_PRESENT") {
+            static REJECT_SAMPLES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            if REJECT_SAMPLES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 20 {
                 log!(
                     "FULLSCREEN-DIAG layer {:?} rejected: frame={:?} screen={:?} frame_match={} bounds={:?} bounds_origin={:?} anchor={:?} hidden={} opacity={} transform={:?} sl2l={:?} orientation={:?} transform_kind={:?} transform_usable={}",
                     layer,
