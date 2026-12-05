@@ -1901,7 +1901,18 @@ pub const CLASSES: ClassExports = objc_classes! {
             baseline_adjustment,
         );
     }
-    let scaled_font: id = msg![env; font fontWithSize:font_size];
+    let scaled_font: id = if ui_font::is_uifont(env, font) {
+        msg![env; font fontWithSize:font_size]
+    } else {
+        // `font` is not a UIFont (some apps pass a nil/odd object); avoid
+        // messaging it and use a system font of a sane size instead.
+        let size = if font_size.is_finite() && font_size > 0.0 && font_size < 200.0 {
+            font_size
+        } else {
+            12.0
+        };
+        msg_class![env; UIFont systemFontOfSize:size]
+    };
     let text = to_rust_string(env, this);
     ui_font::draw_at_point(env, scaled_font, &text, point, Some((width, line_break_mode)))
 }
