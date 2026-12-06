@@ -3795,6 +3795,10 @@ fn glTexImage2D(
     }
     let guest_pixels = pixels;
     let fix_filter = env.options.fix_texture_min_filter && level == 0;
+    // Chronicles of Inotia (feanor2) stores its RGBA8 textures with red and
+    // blue exchanged. Fix only the app's own uploads here, so host-side
+    // uploads (movie frames, layer images) are left alone.
+    let swap_rb = env.bundle.bundle_identifier() == "com.com2us.feanor2";
     with_ctx_mem_and_shadow(env, |gles, mem, shadow| unsafe {
         let bound_texture = current_bound_texture(gles, target);
         let storage_size = texture_level_bytes(width, height, format, type_);
@@ -3804,6 +3808,26 @@ fn glTexImage2D(
             let pixel_count: GuestUSize = width.checked_mul(height).unwrap().try_into().unwrap();
             let size = image_size_estimate(pixel_count, format, type_);
             mem.ptr_at(pixels.cast::<u8>(), size).cast::<GLvoid>()
+        };
+        let swapped_rgba: Option<Vec<u8>> = if swap_rb
+            && !guest_pixels.is_null()
+            && format == gles11::RGBA
+            && type_ == gles11::UNSIGNED_BYTE
+        {
+            let len = (width as usize) * (height as usize) * 4;
+            let mut v = mem
+                .bytes_at(guest_pixels.cast::<u8>(), len as GuestUSize)
+                .to_vec();
+            for px in v.chunks_exact_mut(4) {
+                px.swap(0, 2);
+            }
+            Some(v)
+        } else {
+            None
+        };
+        let pixels = match &swapped_rgba {
+            Some(v) => v.as_ptr().cast::<GLvoid>(),
+            None => pixels,
         };
         gles.TexImage2D(
             target,
@@ -3883,10 +3907,32 @@ fn glTexSubImage2D(
     type_: GLenum,
     pixels: ConstVoidPtr,
 ) {
+    let swap_rb = env.bundle.bundle_identifier() == "com.com2us.feanor2";
     with_ctx_and_mem(env, |gles, mem| unsafe {
         let pixel_count: GuestUSize = width.checked_mul(height).unwrap().try_into().unwrap();
         let size = image_size_estimate(pixel_count, format, type_);
+        let guest_pixels = pixels;
         let pixels = mem.ptr_at(pixels.cast::<u8>(), size).cast::<GLvoid>();
+        let swapped_rgba: Option<Vec<u8>> = if swap_rb
+            && !guest_pixels.is_null()
+            && format == gles11::RGBA
+            && type_ == gles11::UNSIGNED_BYTE
+        {
+            let len = (width as usize) * (height as usize) * 4;
+            let mut v = mem
+                .bytes_at(guest_pixels.cast::<u8>(), len as GuestUSize)
+                .to_vec();
+            for px in v.chunks_exact_mut(4) {
+                px.swap(0, 2);
+            }
+            Some(v)
+        } else {
+            None
+        };
+        let pixels = match &swapped_rgba {
+            Some(v) => v.as_ptr().cast::<GLvoid>(),
+            None => pixels,
+        };
         gles.TexSubImage2D(
             target, level, xoffset, yoffset, width, height, format, type_, pixels,
         )
