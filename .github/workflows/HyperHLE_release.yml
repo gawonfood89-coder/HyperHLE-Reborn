@@ -7,11 +7,7 @@ on:
         description: Publish a HyperHLE release (after all builds succeed)
         type: boolean
         default: false
-  push:
-    branches: [ "trunk" ]
-  pull_request:
-    branches: [ "trunk" ]
-  create: # for tags
+
 
 env:
   CARGO_TERM_COLOR: always
