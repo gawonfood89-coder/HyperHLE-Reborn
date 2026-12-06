@@ -1159,6 +1159,35 @@ fn path_for_resource_helper_inner(
     }
 
     let mut path: id = msg![env; bundle resourcePath];
+
+    // Some SDKs (e.g. Gamevil's Live/Circle bundles) pass an absolute path
+    // that already points inside this bundle as `inDirectory:`, such as
+    // `<bundle>/` plus a name like "gamevilLive.bundle/logo". Appending that
+    // verbatim doubles the bundle path (`<bundle>/var/.../<bundle>/...`) so
+    // every lookup misses. Reduce such a directory to the part relative to
+    // the bundle's resource path. Directories that are not inside the bundle
+    // are left untouched, so ordinary lookups behave exactly as before.
+    let directory: id = if directory != nil {
+        let dir_str = ns_string::to_rust_string(env, directory).into_owned();
+        let res_str = ns_string::to_rust_string(env, path).into_owned();
+        let res_trim = res_str.trim_end_matches('/');
+        let dir_trim = dir_str.trim_end_matches('/');
+        if dir_str.starts_with('/') && !res_trim.is_empty() {
+            if dir_trim == res_trim {
+                nil
+            } else if let Some(rest) = dir_trim.strip_prefix(&format!("{res_trim}/")) {
+                let rest_ns = ns_string::from_rust_string(env, rest.to_string());
+                autorelease(env, rest_ns)
+            } else {
+                directory
+            }
+        } else {
+            directory
+        }
+    } else {
+        directory
+    };
+
     if lproj != nil {
         path = msg![env; path stringByAppendingPathComponent:lproj];
     }
