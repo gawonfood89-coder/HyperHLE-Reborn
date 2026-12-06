@@ -1002,10 +1002,13 @@ impl MachO {
                         };
                     }
                 }
-              LoadCommand::EncryptionInfo { .. } => {
-    // TEMP: Ignore encryption flag for diagnostic testing.
-}
-                                           
+                LoadCommand::EncryptionInfo { id, .. } => {
+                    if id != 0 {
+                        return Err(
+                            "The executable is encrypted. touchHLE can't run encrypted apps!",
+                        );
+                    }
+                }
                 LoadCommand::LoadDyLib(DyLib { name, .. })
                 | LoadCommand::LoadWeakDyLib(DyLib { name, .. })
                 | LoadCommand::ReexportDyLib(DyLib { name, .. })
