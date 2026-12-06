@@ -197,57 +197,23 @@ pub const CLASSES: ClassExports = objc_classes! {
 + (id)pathForResource:(id)name          // NSString*
                ofType:(id)extension     // NSString*
           inDirectory:(id)directory {   // NSString*
-    let path = path_for_resource_helper(env, this, name, nil, directory, extension);
-    if path != nil {
-        return path;
+    // This is the *class* method. Its `inDirectory:` argument is the path of
+    // a bundle directory, not a subdirectory of some bundle, and `this` is the
+    // NSBundle class itself, not a bundle instance, so there is no
+    // resourcePath to read from `this`. Resolve the named bundle and look the
+    // resource up in it, as an instance would.
+    // https://developer.apple.com/documentation/foundation/nsbundle/1417497-pathforresource
+    if name == nil || directory == nil {
+        return nil;
     }
-    // Try preferred languages in order.
-    let langs: id = msg_class![env; NSLocale preferredLanguages];
-    let lang_count: NSUInteger = msg![env; langs count];
-    let mut unknown_codes = HashSet::new();
-    for i in 0..lang_count {
-        let lang_code: id = msg![env; langs objectAtIndex:i];
-        let lang_code_str = ns_string::to_rust_string(env, lang_code);
-        if let Some(&(_, lprojs)) = LANG_ID_TO_LANG_PROJ
-            .iter()
-            .find(|&&(code, _)| code == lang_code_str)
-        {
-            for lproj in lprojs {
-                let lproj_ns: id = ns_string::get_static_str(env, lproj);
-                let localized_path =
-                    path_for_resource_helper(env, this, name, lproj_ns, directory, extension);
-                if localized_path != nil {
-                    return localized_path;
-                }
-            }
-        } else {
-            unknown_codes.insert(lang_code_str.into_owned());
-        }
+    let bundle: id = msg_class![env; NSBundle alloc];
+    let bundle: id = msg![env; bundle initWithPath:directory];
+    if bundle == nil {
+        return nil;
     }
-    if !unknown_codes.is_empty() {
-        log!(
-            "TODO: language codes {:?} aren't mapped to a language name, falling back to English",
-            unknown_codes
-        );
-    }
-    // Fallback to English.
-    for lproj in ["English.lproj", "en.lproj"] {
-        let lproj_ns: id = ns_string::get_static_str(env, lproj);
-        let path = path_for_resource_helper(env, this, name, lproj_ns, directory, extension);
-        if path != nil {
-            return path;
-        }
-    }
-    // Base.lproj is Apple's Base internationalization fallback used by
-    // storyboards and other resources that don't have a per-language copy.
-    {
-        let lproj_ns: id = ns_string::get_static_str(env, "Base.lproj");
-        let path = path_for_resource_helper(env, this, name, lproj_ns, directory, extension);
-        if path != nil {
-            return path;
-        }
-    }
-    nil
+    let path: id = msg![env; bundle pathForResource:name ofType:extension];
+    release(env, bundle);
+    path
 }
 
 + (id)allBundles {
@@ -1159,35 +1125,6 @@ fn path_for_resource_helper_inner(
     }
 
     let mut path: id = msg![env; bundle resourcePath];
-
-    // Some SDKs (e.g. Gamevil's Live/Circle bundles) pass an absolute path
-    // that already points inside this bundle as `inDirectory:`, such as
-    // `<bundle>/` plus a name like "gamevilLive.bundle/logo". Appending that
-    // verbatim doubles the bundle path (`<bundle>/var/.../<bundle>/...`) so
-    // every lookup misses. Reduce such a directory to the part relative to
-    // the bundle's resource path. Directories that are not inside the bundle
-    // are left untouched, so ordinary lookups behave exactly as before.
-    let directory: id = if directory != nil {
-        let dir_str = ns_string::to_rust_string(env, directory).into_owned();
-        let res_str = ns_string::to_rust_string(env, path).into_owned();
-        let res_trim = res_str.trim_end_matches('/');
-        let dir_trim = dir_str.trim_end_matches('/');
-        if dir_str.starts_with('/') && !res_trim.is_empty() {
-            if dir_trim == res_trim {
-                nil
-            } else if let Some(rest) = dir_trim.strip_prefix(&format!("{res_trim}/")) {
-                let rest_ns = ns_string::from_rust_string(env, rest.to_string());
-                autorelease(env, rest_ns)
-            } else {
-                directory
-            }
-        } else {
-            directory
-        }
-    } else {
-        directory
-    };
-
     if lproj != nil {
         path = msg![env; path stringByAppendingPathComponent:lproj];
     }
