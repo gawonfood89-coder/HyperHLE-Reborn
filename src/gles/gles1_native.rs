@@ -1861,6 +1861,21 @@ impl GLES1Native<'_> {
         if level == 0 && format == gles11::RGB && type_ == gles11::UNSIGNED_SHORT_5_6_5 {
             debug_dump_rgb565(width, height, 1, pixels as *const u8);
         }
+        {
+            // Diagnostic: which texture formats does the app upload?
+            use std::sync::atomic::{AtomicU32, Ordering};
+            static TEXFMT_DIAG_COUNT: AtomicU32 = AtomicU32::new(0);
+            if level == 0 && TEXFMT_DIAG_COUNT.fetch_add(1, Ordering::Relaxed) < 80 {
+                log!(
+                    "TEXFMT-DIAG glTexImage2D {}x{} internalformat=0x{:x} format=0x{:x} type=0x{:x}",
+                    width,
+                    height,
+                    internalformat,
+                    format,
+                    type_
+                );
+            }
+        }
         gles11::TexImage2D(
             target,
             level,
