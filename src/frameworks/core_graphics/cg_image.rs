@@ -626,6 +626,12 @@ fn CGImageCreate(
     _should_interpolate: bool,
     _intent: i32,
 ) -> CGImageRef {
+    if env.bundle.bundle_identifier() == "com.com2us.feanor2" {
+        log!(
+            "CG-DIAG CGImageCreate {}x{} bpc={} bpp={} bpr={} bitmap_info=0x{:08x}",
+            width, height, bits_per_component, bits_per_pixel, bytes_per_row, bitmap_info
+        );
+    }
     if provider.is_null() || width == 0 || height == 0 {
         return nil;
     }

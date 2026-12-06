@@ -51,6 +51,12 @@ pub fn CGBitmapContextCreate(
     color_space: CGColorSpaceRef,
     bitmap_info: u32,
 ) -> CGContextRef {
+    if env.bundle.bundle_identifier() == "com.com2us.feanor2" {
+        log!(
+            "CG-DIAG CGBitmapContextCreate {}x{} bpc={} bpr={} bitmap_info=0x{:08x}",
+            width, height, bits_per_component, bytes_per_row, bitmap_info
+        );
+    }
     let color_space_name = if color_space.is_null() {
         kCGColorSpaceGenericRGB
     } else {
