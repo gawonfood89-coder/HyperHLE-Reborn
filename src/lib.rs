@@ -618,11 +618,6 @@ fn run_session<T: Iterator<Item = String>>(
         options: &mut options::Options,
         app_id: &str,
     ) -> Result<(), String> {
-        // Chronicles of Inotia decodes its own bitmaps and ends up with red and
-        // blue exchanged in every RGBA texture; swap them back on upload.
-        if app_id == "com.com2us.feanor2" {
-            crate::gles::gles1_native::SWAP_RB_UPLOADS.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
         match options::get_options_from_file(file, app_id) {
             Ok(Some(options_string)) => {
                 echo!(
