@@ -242,7 +242,7 @@ fn reachability_flags(network_access: bool, iap_emulation: bool) -> SCNetworkRea
 
 fn current_flags(env: &Environment) -> SCNetworkReachabilityFlags {
     reachability_flags(
-        env.options.network_access,
+        env.options.network_access || env.options.assume_network_reachable,
         crate::frameworks::store_kit::emulation_enabled(),
     )
 }
