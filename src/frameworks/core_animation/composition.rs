@@ -1155,9 +1155,15 @@ unsafe fn composite_layer_recursive(
             let (width, height, data) = cg_bitmap_context::get_data(&env.objc, cg_context);
             let size = width * height * 4;
             let pixels = env.mem.bytes_at(data.cast(), size);
+            // The backing context is BGRA premultiplied (iPhone OS layout);
+            // GL wants RGBA, so swap the red and blue bytes.
+            let mut rgba: Vec<u8> = Vec::with_capacity(pixels.len());
+            for px in pixels.chunks_exact(4) {
+                rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+            }
             texture_size = Some(upload_rgba8_pixels(
                 gles.as_mut(),
-                pixels,
+                &rgba,
                 (width, height),
                 texture_size,
             ));

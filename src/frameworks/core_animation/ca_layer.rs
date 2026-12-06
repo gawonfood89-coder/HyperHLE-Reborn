@@ -25,7 +25,7 @@ use crate::frameworks::core_graphics::cg_context::{
     CGContextTranslateCTM,
 };
 use crate::frameworks::core_graphics::cg_image::{
-    kCGImageAlphaPremultipliedLast, kCGImageByteOrder32Big,
+    kCGImageAlphaPremultipliedFirst, kCGImageByteOrder32Little,
 };
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::frameworks::foundation::ns_string::{self, get_static_str, to_rust_string};
@@ -980,7 +980,14 @@ pub const CLASSES: ClassExports = objc_classes! {
         let cg_context = CGBitmapContextCreate(
             env, Ptr::null(), scaled_width, scaled_height, 8,
             scaled_width.checked_mul(4).unwrap(), color_space,
-            kCGImageByteOrder32Big | kCGImageAlphaPremultipliedLast
+            // iPhone OS view backing stores are BGRA in memory
+            // (kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little).
+            // Some games write their software-rendered frame straight into
+            // CGBitmapContextGetData(UIGraphicsGetCurrentContext()) and rely
+            // on that layout (Chronicles of Inotia: red/blue swapped
+            // otherwise). The compositor converts to RGBA on upload; keep it
+            // in sync with composition.rs!
+            kCGImageByteOrder32Little | kCGImageAlphaPremultipliedFirst
         );
         env.objc.borrow_mut::<CALayerHostObject>(this).cg_context = Some(cg_context);
         cg_context
