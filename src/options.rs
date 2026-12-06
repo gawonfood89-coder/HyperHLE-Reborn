@@ -468,6 +468,13 @@ pub struct Options {
     /// a crash in the emulator. Opt-in so emulator behaviour stays faithful by
     /// default.
     pub ignore_main_runloop_stop: bool,
+    /// Make `SCNetworkReachability` report the network as reachable even when
+    /// `--allow-network-access` is off. Launcher-era apps (e.g. Gamevil's SDK)
+    /// check reachability before doing anything else and show a
+    /// retry/quit dialog when the network looks down. With network access off
+    /// the emulator already answers URL requests with a fake success, so the
+    /// app can continue past that check. Opt-in; real requests stay blocked.
+    pub assume_network_reachable: bool,
     /// Wrap every guest GL entry point with a `glGetError()` check after the
     /// call and log the source location (in `gles_guest.rs`) of any non-zero
     /// error. Useful when an app silently misrenders (e.g. a black screen
@@ -629,6 +636,7 @@ impl Default for Options {
             dumping_file: crate::paths::user_data_base_path().join("DUMP.txt"),
             ignore_gl_errors: false,
             ignore_main_runloop_stop: false,
+            assume_network_reachable: false,
             trace_gl_errors: false,
             verbose_gles: false,
             gles_native: false,
@@ -1001,6 +1009,10 @@ impl Options {
             self.ignore_main_runloop_stop = true;
         } else if arg == "--no-ignore-main-runloop-stop" {
             self.ignore_main_runloop_stop = false;
+        } else if arg == "--assume-network-reachable" {
+            self.assume_network_reachable = true;
+        } else if arg == "--no-assume-network-reachable" {
+            self.assume_network_reachable = false;
         } else if arg == "--trace-gl-errors" {
             self.trace_gl_errors = true;
         } else if arg == "--no-trace-gl-errors" {
