@@ -972,6 +972,18 @@ impl GLES for GLES1Native<'_> {
         if old_alignment != 1 {
             gles11::PixelStorei(gles11::UNPACK_ALIGNMENT, 1);
         }
+        let swapped = if SWAP_RB_UPLOADS.load(std::sync::atomic::Ordering::Relaxed)
+            && format == gles11::RGBA
+            && type_ == gles11::UNSIGNED_BYTE
+        {
+            swapped_rb_copy(width, height, pixels)
+        } else {
+            None
+        };
+        let pixels = match &swapped {
+            Some(v) => v.as_ptr() as *const GLvoid,
+            None => pixels,
+        };
         gles11::TexSubImage2D(
             target, level, xoffset, yoffset, width, height, format, type_, pixels,
         );
@@ -1818,6 +1830,26 @@ fn debug_dump_rgb565(width: i32, height: i32, row_align: i32, pixels: *const u8)
     }
 }
 
+/// Per-game workaround: when set, RGBA8888 texture uploads have their red and
+/// blue channels swapped before they reach the host GL driver. Enabled from
+/// `apply_options()` for apps whose own bitmap decoding ends up with the two
+/// channels exchanged (Chronicles of Inotia, `com.com2us.feanor2`).
+pub static SWAP_RB_UPLOADS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+unsafe fn swapped_rb_copy(width: GLsizei, height: GLsizei, pixels: *const GLvoid) -> Option<Vec<u8>> {
+    if pixels.is_null() || width <= 0 || height <= 0 {
+        return None;
+    }
+    let len = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+    let src = std::slice::from_raw_parts(pixels as *const u8, len);
+    let mut out = src.to_vec();
+    for px in out.chunks_exact_mut(4) {
+        px.swap(0, 2);
+    }
+    Some(out)
+}
+
 impl GLES1Native<'_> {
     unsafe fn tex_image_2d_inner(
         &mut self,
@@ -1876,6 +1908,18 @@ impl GLES1Native<'_> {
                 );
             }
         }
+        let swapped = if SWAP_RB_UPLOADS.load(std::sync::atomic::Ordering::Relaxed)
+            && format == gles11::RGBA
+            && type_ == gles11::UNSIGNED_BYTE
+        {
+            swapped_rb_copy(width, height, pixels)
+        } else {
+            None
+        };
+        let pixels = match &swapped {
+            Some(v) => v.as_ptr() as *const GLvoid,
+            None => pixels,
+        };
         gles11::TexImage2D(
             target,
             level,
