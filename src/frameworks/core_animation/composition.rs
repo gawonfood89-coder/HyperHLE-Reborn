@@ -1158,8 +1158,21 @@ unsafe fn composite_layer_recursive(
             // The backing context is BGRA premultiplied (iPhone OS layout);
             // GL wants RGBA, so swap the red and blue bytes.
             let mut rgba: Vec<u8> = Vec::with_capacity(pixels.len());
-            for px in pixels.chunks_exact(4) {
-                rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+            // Guests that write into the buffer themselves (via
+            // CGBitmapContextGetData) use the real iPhone OS layout, which is
+            // top row first. Our own drawing is stored bottom row first (the
+            // UVs are flipped when drawing), so reverse the rows for them.
+            let row_bytes = (width as usize) * 4;
+            if row_bytes > 0 && cg_bitmap_context::raw_data_accessed(cg_context) {
+                for row in pixels.chunks_exact(row_bytes).rev() {
+                    for px in row.chunks_exact(4) {
+                        rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+                    }
+                }
+            } else {
+                for px in pixels.chunks_exact(4) {
+                    rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+                }
             }
             texture_size = Some(upload_rgba8_pixels(
                 gles.as_mut(),
