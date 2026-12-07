@@ -122,6 +122,9 @@ fn make_fake_success_data(env: &mut crate::Environment, request: id) -> id {
         .unwrap_or(0);
     let body = fake_body_for_url(url_string.as_deref(), now_secs);
     if body != "{}" {
+        // Record how the app handles this reply: its next few thousand
+        // data-handling messages are logged ("MSGTRACE ...").
+        crate::objc::arm_message_trace(4000);
         log!(
             "NSURLConnection: fake success for {:?} uses body {}",
             url_string,
