@@ -49,8 +49,8 @@ impl HostObject for NSURLConnectionHostObject {}
 /// (Gamevil Circle) first asks its (long dead) servers for the current time
 /// and uses it to build the key of a follow-up "check data" request. It
 /// reads both replies with an XML parser, so with an empty JSON object it
-/// ends up requesting `?key=(null)` and shows a "Network Error" retry
-/// dialog. Give those two requests a small XML body instead. Matching is on
+/// shows a "Network Error" retry dialog. Give those two requests a small
+/// text/XML body instead (`?key=(null)` is normal on a first launch). Matching is on
 /// the request URL only, never on the app identifier.
 fn fake_body_for_url(url: Option<&str>, now_secs: u64) -> String {
     let Some(url) = url else {
@@ -61,15 +61,15 @@ fn fake_body_for_url(url: Option<&str>, now_secs: u64) -> String {
         return "{}".to_string();
     }
     if url.contains("gettime.php") {
-        // The SDK feeds this reply to an NSXMLParser, not a JSON parser (see
-        // the "MSGTRACE ... NSXMLParser" lines in a log), so answer with a
-        // small XML document that carries the time as character data.
-        return format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><result><time>{now_secs}</time><task>{now_secs}</task><taskData>{now_secs}</taskData><item>{now_secs}</item></result>"
-        );
+        // The SDK only stores this reply as the "data last modified" marker
+        // (a UTF-8 string in NSUserDefaults), so a plain number is enough.
+        return now_secs.to_string();
     }
     if url.contains("key=") {
-        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><result><task>0</task><taskData>0</taskData><item>0</item></result>".to_string();
+        // The SDK reads this reply with an XML parser whose delegate only looks
+        // at <jhs> and <item> elements: <item> text is collected and stored,
+        // while a <task> value is only produced when <jhs> is present.
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><result><jhs>0</jhs><item>0</item></result>".to_string();
     }
     "{}".to_string()
 }
@@ -103,7 +103,7 @@ fn make_fake_success_data(env: &mut crate::Environment, request: id) -> id {
         // data-handling messages are logged ("MSGTRACE ...").
         crate::objc::arm_message_trace(4000);
         log!(
-            "NSURLConnection: fake success for {:?} uses body {}",
+            "NSURLConnection: [build-marker v7] fake success for {:?} uses body {}",
             url_string,
             body
         );
