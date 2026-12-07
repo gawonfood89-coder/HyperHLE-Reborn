@@ -51,12 +51,6 @@ pub fn CGBitmapContextCreate(
     color_space: CGColorSpaceRef,
     bitmap_info: u32,
 ) -> CGContextRef {
-    if env.bundle.bundle_identifier() == "com.com2us.feanor2" {
-        log!(
-            "CG-DIAG CGBitmapContextCreate {}x{} bpc={} bpr={} bitmap_info=0x{:08x}",
-            width, height, bits_per_component, bytes_per_row, bitmap_info
-        );
-    }
     let color_space_name = if color_space.is_null() {
         kCGColorSpaceGenericRGB
     } else {
@@ -141,7 +135,32 @@ pub fn CGBitmapContextCreate(
         .alloc_object(isa, Box::new(host_object), &mut env.mem)
 }
 
+/// Contexts whose raw pixel buffer was handed to the guest via
+/// `CGBitmapContextGetData()`. Apps that write pixels straight into a view's
+/// backing store (e.g. Chronicles of Inotia) assume the real iPhone OS memory
+/// layout (top row first). The compositor uses this to decide whether the
+/// buffer must be flipped vertically before it is shown.
+static RAW_DATA_ACCESSED: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether the guest ever asked for the raw pixel pointer of `context`.
+pub fn raw_data_accessed(context: CGContextRef) -> bool {
+    RAW_DATA_ACCESSED
+        .lock()
+        .map(|v| v.contains(&context.to_bits()))
+        .unwrap_or(false)
+}
+
 pub fn CGBitmapContextGetData(env: &mut Environment, context: CGContextRef) -> MutVoidPtr {
+    if let Ok(mut accessed) = RAW_DATA_ACCESSED.lock() {
+        let bits = context.to_bits();
+        if !accessed.contains(&bits) {
+            // Keep the list small; stale entries only cost one extra row flip.
+            if accessed.len() >= 64 {
+                accessed.remove(0);
+            }
+            accessed.push(bits);
+        }
+    }
     let host_obj = env.objc.borrow::<CGContextHostObject>(context);
     let CGContextSubclass::CGBitmapContext(bitmap_data) = host_obj.subclass;
     bitmap_data.data
