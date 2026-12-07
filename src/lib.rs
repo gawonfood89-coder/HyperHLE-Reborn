@@ -297,6 +297,13 @@ pub fn main<T: Iterator<Item = String>>(args: T) -> Result<Option<GuestTerminati
     let can_return_to_picker = cfg!(not(target_os = "ios"));
     loop {
         let result = run_session(next_args.into_iter(), returning_to_picker)?;
+        // `--mirror-mode` and `--rotate-180` belong to the game that was just
+        // running. They live in process-wide statics, so without this reset
+        // the app picker (and the next game) would keep the previous game's
+        // display flip after the quick menu quits to the picker. A game that
+        // wants them gets them set again when its session starts.
+        gles::present::MIRROR_DISPLAY_X.store(false, std::sync::atomic::Ordering::Relaxed);
+        gles::present::ROTATE_DISPLAY_180.store(false, std::sync::atomic::Ordering::Relaxed);
         if can_return_to_picker && matches!(result, Some(GuestTermination::ReturnToPicker)) {
             next_args = vec![program.clone()];
             returning_to_picker = true;
