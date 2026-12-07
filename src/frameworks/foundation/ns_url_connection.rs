@@ -43,8 +43,92 @@ struct NSURLConnectionHostObject {
 }
 impl HostObject for NSURLConnectionHostObject {}
 
-fn make_fake_success_data(env: &mut crate::Environment) -> id {
-    let body = b"{}";
+/// Days since 1970-01-01 -> (year, month, day), proleptic Gregorian calendar.
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// Pick the body of the offline fake-success reply for a request URL.
+///
+/// Almost every request gets an empty JSON object. Gamevil's launcher SDK
+/// (Gamevil Circle) first asks its (long dead) servers for the current time
+/// and uses it to build the key of a follow-up "check data" request. With an
+/// empty object it ends up requesting `?key=(null)` and shows a
+/// "Network Error" retry dialog, so give those two requests a body that has a
+/// usable time value and an empty task list instead. Matching is on the
+/// request URL only, never on the app identifier.
+fn fake_body_for_url(url: Option<&str>, now_secs: u64) -> String {
+    let Some(url) = url else {
+        return "{}".to_string();
+    };
+    let url = url.to_ascii_lowercase();
+    if !url.contains(".gamevil.com") {
+        return "{}".to_string();
+    }
+    if url.contains("gettime.php") {
+        let days = (now_secs / 86_400) as i64;
+        let rem = now_secs % 86_400;
+        let (y, mo, d) = civil_from_days(days);
+        let formatted = format!(
+            "{:04}{:02}{:02}{:02}{:02}{:02}",
+            y,
+            mo,
+            d,
+            rem / 3600,
+            (rem % 3600) / 60,
+            rem % 60
+        );
+        return format!(
+            "{{\"result\":\"0\",\"code\":\"0\",\"time\":\"{now_secs}\",\"servertime\":\"{now_secs}\",\"server_time\":\"{now_secs}\",\"timestamp\":\"{now_secs}\",\"date\":\"{formatted}\"}}"
+        );
+    }
+    if url.contains("key=") {
+        return "{\"result\":\"0\",\"code\":\"0\",\"task\":[],\"taskData\":[],\"item\":[]}".to_string();
+    }
+    "{}".to_string()
+}
+
+fn make_fake_success_data(env: &mut crate::Environment, request: id) -> id {
+    let url_string: Option<String> = if request != nil {
+        let url: id = msg![env; request URL];
+        if url != nil {
+            let absolute: id = msg![env; url absoluteString];
+            if absolute != nil {
+                Some(
+                    crate::frameworks::foundation::ns_string::to_rust_string(env, absolute)
+                        .into_owned(),
+                )
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let body = fake_body_for_url(url_string.as_deref(), now_secs);
+    if body != "{}" {
+        log!(
+            "NSURLConnection: fake success for {:?} uses body {}",
+            url_string,
+            body
+        );
+    }
+    let body = body.as_bytes();
     let len: u32 = body.len().try_into().unwrap();
     let ptr = env.mem.alloc(len);
     env.mem.bytes_at_mut(ptr.cast(), len).copy_from_slice(body);
@@ -247,7 +331,7 @@ pub const CLASSES: ClassExports = objc_classes! {
             let response = make_fake_http_response(env, request);
             env.mem.write(response_ptr, response);
         }
-        return make_fake_success_data(env);
+        return make_fake_success_data(env, request);
     } else {
         url_loading::send(
             url_loading::request_from_objc(env, request, nil, None),
@@ -369,7 +453,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     };
     log!("NSURLConnection: delivering app-specific fake HTTP 200 success");
     let response = make_fake_http_response(env, request);
-    let data = make_fake_success_data(env);
+    let data = make_fake_success_data(env, request);
     finish_connection(env, this, response, data, nil);
 }
 
