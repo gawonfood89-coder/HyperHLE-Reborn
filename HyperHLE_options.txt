@@ -40,7 +40,7 @@ com.popcap.ios.PvZ2: --device-family=iphone-4 --no-corrupt-game
 
 com.gamevil.zenonia3: --landscape-left --ignore-status-bar-orientation --present-mode=readback
 
-com.com2us.feanor2: --landscape-left --ignore-status-bar-orientation --present-mode=readback --ui-scale=1 --mirror-mode --rotate-180
+com.com2us.feanor2: --landscape-left --ignore-status-bar-orientation --present-mode=readback --ui-scale=1
 com.gamevil.illusia: --landscape-left --ignore-status-bar-orientation --present-mode=readback
 com.gamevil.zenonia5free: --landscape-left --ignore-status-bar-orientation --present-mode=readback --allow-network-access
 
