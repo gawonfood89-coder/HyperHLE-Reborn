@@ -215,6 +215,72 @@ pub(super) fn ensure_class_initialized(env: &mut Environment, class_to_init: Cla
 /// by the method implementation.
 /// We are relying on CallFromGuest not
 /// overwriting it.
+/// Number of messages the diagnostic window may still log; 0 means off.
+static TRACE_WINDOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Log up to `lines` of the data-handling messages (string, dictionary,
+/// array, XML, JSON and key lookups) that the app sends from now on. Used to
+/// find out how an app parses a reply it was given, e.g. which dictionary
+/// keys it asks for. Receivers and string arguments are only inspected after
+/// checking that they look like valid objects.
+pub fn arm_message_trace(lines: u32) {
+    TRACE_WINDOW.store(lines, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cold]
+fn trace_message_window(env: &mut Environment, receiver: id, selector: SEL) {
+    use std::sync::atomic::Ordering;
+    let class = ObjC::read_isa(receiver, &env.mem);
+    let Some(class_name) = env.objc.try_get_class_name(class).map(|s| s.to_owned()) else {
+        return;
+    };
+    let sel_name = selector.as_str(&env.mem).to_owned();
+    const CLASS_HINTS: [&str; 9] = [
+        "Dictionary", "String", "XML", "Data", "Array", "Number", "Defaults", "JK", "Date",
+    ];
+    let interesting = CLASS_HINTS.iter().any(|hint| class_name.contains(hint))
+        || sel_name.contains("Key")
+        || sel_name.starts_with("parser")
+        || sel_name.contains("JSON");
+    if !interesting {
+        return;
+    }
+    if TRACE_WINDOW
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+        .is_err()
+    {
+        return;
+    }
+    // Which register holds the argument worth showing for this selector
+    // (r2 is the first argument, r3 the second).
+    let arg_reg = match sel_name.as_str() {
+        "objectForKey:" | "valueForKey:" | "isEqualToString:" | "rangeOfString:"
+        | "componentsSeparatedByString:" | "stringByAppendingString:" | "hasPrefix:"
+        | "hasSuffix:" | "objectForKeyedSubscript:" => Some(2usize),
+        "setObject:forKey:" | "setValue:forKey:" => Some(3usize),
+        "parser:didStartElement:namespaceURI:qualifiedName:attributes:" => Some(3usize),
+        _ => None,
+    };
+    let mut arg_text = String::new();
+    if let Some(reg) = arg_reg {
+        let bits = env.cpu.regs()[reg];
+        if bits >= 0x1000 {
+            let arg: id = Ptr::from_bits(bits);
+            let arg_class = ObjC::read_isa(arg, &env.mem);
+            let arg_class_name = env.objc.try_get_class_name(arg_class).map(|s| s.to_owned());
+            match arg_class_name {
+                Some(name) if name.contains("String") => {
+                    let text = crate::frameworks::foundation::ns_string::to_rust_string(env, arg);
+                    arg_text = format!(" arg={:?}", text);
+                }
+                Some(name) => arg_text = format!(" arg=<{}>", name),
+                None => {}
+            }
+        }
+    }
+    log!("MSGTRACE {} {}{}", class_name, sel_name, arg_text);
+}
+
 #[derive(Clone, Copy)]
 enum SuperCall {
     CurrentClass(Class),
@@ -235,6 +301,11 @@ fn objc_msgSend_inner(
         selector.as_str(&env.mem),
         receiver
     );
+    // Bounded diagnostic window, armed by `arm_message_trace` (a single
+    // relaxed load when idle).
+    if TRACE_WINDOW.load(std::sync::atomic::Ordering::Relaxed) != 0 && receiver != nil {
+        trace_message_window(env, receiver, selector);
+    }
     // One combined gate for the three per-send trace flags: a single cached
     // flag check (two relaxed loads) instead of three (six) on the hottest
     // function in the emulator. Behavior is unchanged whenever any flag is
