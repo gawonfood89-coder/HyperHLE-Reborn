@@ -262,6 +262,10 @@ fn trace_message_window(env: &mut Environment, receiver: id, selector: SEL) {
         _ => None,
     };
     let mut arg_text = String::new();
+    if sel_name == "objectAtIndex:" {
+        // The index is a plain number, not an object.
+        arg_text = format!(" index={}", env.cpu.regs()[2]);
+    }
     if let Some(reg) = arg_reg {
         let bits = env.cpu.regs()[reg];
         if bits >= 0x1000 {
