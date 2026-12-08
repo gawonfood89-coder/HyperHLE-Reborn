@@ -112,6 +112,85 @@ const VM_LOADAVG: [u8; 16] = [
     0x00, 0x00, 0x01, 0x00, // fscale = 65536, little-endian
 ];
 
+/// Size of `struct kinfo_proc` on 32-bit ARM iOS.
+const KINFO_PROC_SIZE: GuestUSize = 492;
+/// Offsets of the fields apps read from a `kinfo_proc`: `kp_proc.p_stat`,
+/// `kp_proc.p_pid` and `kp_proc.p_comm` (17 bytes), on 32-bit ARM iOS.
+const KP_PROC_P_STAT: usize = 20;
+const KP_PROC_P_PID: usize = 24;
+const KP_PROC_P_COMM: usize = 163;
+
+/// `sysctl({CTL_KERN, KERN_PROC, op, arg})`: a list of `kinfo_proc` records.
+///
+/// HyperHLE simulates a single app, but apps (anti-cheat code, mostly) list
+/// the running processes and treat a failed or empty answer as suspicious, so
+/// report a small believable process table: the app itself (pid 1, matching
+/// `getpid()`), `launchd` and `SpringBoard`. Only `p_stat`, `p_pid` and
+/// `p_comm` are filled in; every other field is zero.
+fn sysctl_kern_proc(
+    env: &mut Environment,
+    name: MutPtr<i32>,
+    name_len: u32,
+    oldp: MutVoidPtr,
+    oldlenp: MutPtr<GuestUSize>,
+    newp: MutVoidPtr,
+    newlen: GuestUSize,
+) -> i32 {
+    if !newp.is_null() || newlen != 0 {
+        set_errno(env, 1); // EPERM
+        return -1;
+    }
+    // KERN_PROC_ALL = 0, KERN_PROC_PID = 1.
+    let op = env.mem.read(name + 2);
+    let arg = if name_len >= 4 {
+        Some(env.mem.read(name + 3))
+    } else {
+        None
+    };
+    let app_name: Vec<u8> = env.bundle.bundle_name().bytes().take(16).collect();
+    let all: [(Vec<u8>, i32); 3] = [
+        (app_name, 1),
+        (b"launchd".to_vec(), 2),
+        (b"SpringBoard".to_vec(), 3),
+    ];
+    let selected: Vec<&(Vec<u8>, i32)> = match (op, arg) {
+        (0, _) => all.iter().collect(),
+        (1, Some(pid)) => all.iter().filter(|(_, p)| *p == pid).collect(),
+        // Other filters (by tty, uid, ...) are not modelled: nothing matches.
+        _ => Vec::new(),
+    };
+    let total = selected.len() as GuestUSize * KINFO_PROC_SIZE;
+    log!(
+        "sysctl(kern.proc, op {}): reporting {} process(es), {} bytes",
+        op,
+        selected.len(),
+        total
+    );
+    if oldp.is_null() {
+        env.mem.write(oldlenp, total);
+        return 0;
+    }
+    let oldlen = env.mem.read(oldlenp);
+    if oldlen < total {
+        env.mem.write(oldlenp, total);
+        set_errno(env, 12); // ENOMEM: the caller retries with a bigger buffer
+        return -1;
+    }
+    for (i, (comm, pid)) in selected.into_iter().enumerate() {
+        let base: MutPtr<u8> = oldp.cast();
+        let record = env
+            .mem
+            .bytes_at_mut(base + i as GuestUSize * KINFO_PROC_SIZE, KINFO_PROC_SIZE);
+        record.fill(0);
+        record[KP_PROC_P_STAT] = 2; // SRUN
+        record[KP_PROC_P_PID..KP_PROC_P_PID + 4].copy_from_slice(&pid.to_le_bytes());
+        let len = comm.len().min(16);
+        record[KP_PROC_P_COMM..KP_PROC_P_COMM + len].copy_from_slice(&comm[..len]);
+    }
+    env.mem.write(oldlenp, total);
+    0
+}
+
 fn sysctl(
     env: &mut Environment,
     name: MutPtr<i32>,
@@ -141,6 +220,13 @@ fn sysctl(
     }
 
     let (name0, name1) = (env.mem.read(name), env.mem.read(name + 1));
+
+    // CTL_KERN / KERN_PROC with a sub-operation (KERN_PROC_ALL, KERN_PROC_PID,
+    // ...): the process list. The numeric table below has (1, 14) as a legacy
+    // string entry, so this has to be answered before it.
+    if name0 == 1 && name1 == 14 && name_len >= 3 {
+        return sysctl_kern_proc(env, name, name_len, oldp, oldlenp, newp, newlen);
+    }
 
     // hw.machine_arch (HW_MACHINE_ARCH) depends on the emulated device: the
     // ARM1176-based models are armv6, the Cortex-A8+ models are armv7.
