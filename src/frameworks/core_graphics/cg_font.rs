@@ -246,9 +246,31 @@ fn CGFontGetGlyphsForUnichars(
         return false;
     }
 
+    let mut units: Vec<unichar> = Vec::with_capacity(length as usize);
+    for i in 0..length {
+        units.push(env.mem.read(chars + i));
+    }
+    let text: String = units
+        .iter()
+        .filter_map(|&u| char::from_u32(u as u32))
+        .collect();
+
+    // If this font cannot draw the requested characters (e.g. Hangul in
+    // Liberation Sans), switch this CGFont to the same CJK-capable fallback
+    // that text drawing uses. Otherwise every lookup reports "not mapped",
+    // and apps such as ILLUSIA 2 keep re-creating the font in a loop forever.
+    let covers = crate::frameworks::uikit::ui_font::font_maps_text(
+        &env.objc.borrow::<CGFontHostObject>(font).font,
+        &text,
+    );
+    if !covers {
+        let fallback = crate::frameworks::uikit::ui_font::fallback_font_for_text(env, &text);
+        env.objc.borrow_mut::<CGFontHostObject>(font).font = fallback;
+    }
+
     let mut all_mapped = true;
     for i in 0..length {
-        let c: unichar = env.mem.read(chars + i);
+        let c: unichar = units[i as usize];
         let glyph_id = env
             .objc
             .borrow::<CGFontHostObject>(font)
