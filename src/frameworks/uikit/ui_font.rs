@@ -696,9 +696,15 @@ fn is_arabic_char(c: u32) -> bool {
     (0xFE70..=0xFEFF).contains(&c) // Arabic Presentation Forms-B
 }
 
-fn font_maps_text(font: &Font, text: &str) -> bool {
+pub(crate) fn font_maps_text(font: &Font, text: &str) -> bool {
     text.chars()
         .all(|c| c.is_control() || font.glyph_id_for_unicode(c).0 != 0)
+}
+
+/// Font with coverage for `text`, using the same CJK/Arabic fallbacks as text
+/// drawing. Used by CGFont glyph lookups so they agree with what is drawn.
+pub(crate) fn fallback_font_for_text(env: &mut Environment, text: &str) -> Font {
+    get_font(env, FontKind::SansRegular, text)
 }
 
 /// Select a touchHLE font with coverage for the supplied Unicode text.
