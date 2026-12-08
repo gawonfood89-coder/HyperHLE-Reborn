@@ -69,8 +69,10 @@ fn fake_body_for_url(url: Option<&str>, now_secs: u64) -> String {
         // The SDK reads this reply with an XML parser whose delegate only looks
         // at <jhs> and <item> elements. It hashes the <item> text with MD5 and
         // compares the digest with <jhs>; a mismatch makes it show a "data
-        // tampering" warning. MD5("0") is cfcd208495d565ef66e7dff9f98764da.
-        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><result><jhs>cfcd208495d565ef66e7dff9f98764da</jhs><item>0</item></result>".to_string();
+        // tampering" warning. Newer SDK builds also split the <item> text at
+        // ';' and need several fields, so send twelve; the digest below is
+        // MD5 of exactly that text.
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><result><jhs>35248806d2bad29bbadc323327679bf9</jhs><item>0;0;0;0;0;0;0;0;0;0;0;0</item></result>".to_string();
     }
     "{}".to_string()
 }
@@ -104,7 +106,7 @@ fn make_fake_success_data(env: &mut crate::Environment, request: id) -> id {
         // data-handling messages are logged ("MSGTRACE ...").
         crate::objc::arm_message_trace(4000);
         log!(
-            "NSURLConnection: [build-marker v8] fake success for {:?} uses body {}",
+            "NSURLConnection: [build-marker v9] fake success for {:?} uses body {}",
             url_string,
             body
         );
