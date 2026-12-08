@@ -475,6 +475,11 @@ pub struct Options {
     /// the emulator already answers URL requests with a fake success, so the
     /// app can continue past that check. Opt-in; real requests stay blocked.
     pub assume_network_reachable: bool,
+    /// Diagnostic: while network access is disabled, let TCP connections to
+    /// the fake address handed out for unresolvable host names reach a small
+    /// local capture server that logs what the app sends (and never answers),
+    /// instead of failing with ENETUNREACH. Opt-in.
+    pub capture_offline_tcp: bool,
     /// Wrap every guest GL entry point with a `glGetError()` check after the
     /// call and log the source location (in `gles_guest.rs`) of any non-zero
     /// error. Useful when an app silently misrenders (e.g. a black screen
@@ -637,6 +642,7 @@ impl Default for Options {
             ignore_gl_errors: false,
             ignore_main_runloop_stop: false,
             assume_network_reachable: false,
+            capture_offline_tcp: false,
             trace_gl_errors: false,
             verbose_gles: false,
             gles_native: false,
@@ -1013,6 +1019,10 @@ impl Options {
             self.assume_network_reachable = true;
         } else if arg == "--no-assume-network-reachable" {
             self.assume_network_reachable = false;
+        } else if arg == "--capture-offline-tcp" {
+            self.capture_offline_tcp = true;
+        } else if arg == "--no-capture-offline-tcp" {
+            self.capture_offline_tcp = false;
         } else if arg == "--trace-gl-errors" {
             self.trace_gl_errors = true;
         } else if arg == "--no-trace-gl-errors" {
