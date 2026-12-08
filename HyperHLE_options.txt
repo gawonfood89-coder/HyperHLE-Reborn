@@ -36,12 +36,9 @@ com.telltalegames.WallaceGromit102: --landscape-left --gles2-compat
 # PvZ 2 requires a front-facing-camera-capable device profile.
 com.popcap.ios.PvZ2: --device-family=iphone-4 --no-corrupt-game
 
-
-com.gamevil.doz.free: --landscape-left --assume-network-reachable
 com.gamevil.zenonia3: --landscape-left --ignore-status-bar-orientation --present-mode=readback
+com.com2us.feanor2: --landscape-right --ignore-status-bar-orientation --present-mode=readback --ui-scale=1
+com.gamevil.zenonia5free: --landscape-left --ignore-status-bar-orientation --present-mode=readback --no-network-access --assume-network-reachable --capture-offline-tcp
 com.nhncorp.SKANIMAK: --landscape-left --ignore-status-bar-orientation --present-mode=readback --no-network-access
-com.com2us.feanor2: --landscape-left --ignore-status-bar-orientation --present-mode=readback --ui-scale=1
+com.gamevil.doz.free: --landscape-left --assume-network-reachable
 com.gamevil.illusia: --landscape-left --ignore-status-bar-orientation --present-mode=readback
-com.gamevil.zenonia5free: --landscape-left --ignore-status-bar-orientation --present-mode=readback --allow-network-access
-
-
