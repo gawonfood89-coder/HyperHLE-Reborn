@@ -860,14 +860,39 @@ fn CTFontCopyDisplayName(env: &mut Environment, font: CTFontRef) -> id {
 fn CTFontCreateForString(
     env: &mut Environment,
     font: CTFontRef,
-    _string: id,
-    _location: i32,
-    _length: i32,
+    string: id,
+    location: i32,
+    length: i32,
 ) -> CTFontRef {
     if font.is_null() {
         return font;
     }
-    retain(env, font)
+    // CoreText returns a font that can actually draw the text. Returning the
+    // same font when it cannot (e.g. Hangul in Liberation Sans) made apps such
+    // as ILLUSIA 2 search for a covering font forever.
+    let units: Vec<u16> = to_rust_string(env, string).encode_utf16().collect();
+    let start = (location.max(0) as usize).min(units.len());
+    let end = (start + length.max(0) as usize).min(units.len());
+    let text = String::from_utf16_lossy(&units[start..end]);
+
+    let ui_font = ui_font_for_ct_font(env, font);
+    let covered = match font_from_uifont(env, ui_font) {
+        Some(current) => crate::frameworks::uikit::ui_font::font_maps_text(&current, &text),
+        None => true,
+    };
+    if covered {
+        return retain(env, font);
+    }
+
+    log!(
+        "CTFontCreateForString: current font cannot draw {:?}; using a CJK-capable fallback",
+        text
+    );
+    let size = CTFontGetSize(env, font);
+    let fallback = crate::frameworks::uikit::ui_font::fallback_font_for_text(env, &text);
+    let ui = new_uifont_with_custom_font(env, fallback, size);
+    retain(env, ui);
+    alloc_font(env, ui)
 }
 
 fn CTFontGetSymbolicTraits(env: &mut Environment, font: CTFontRef) -> u32 {
