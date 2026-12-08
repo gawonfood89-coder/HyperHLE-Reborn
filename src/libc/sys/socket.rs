@@ -829,6 +829,61 @@ fn listen(env: &mut Environment, socket: i32, backlog: i32) -> i32 {
     0 // Success
 }
 
+/// Address the offline host-name fake (see `libc::netdb`) hands out.
+const OFFLINE_FAKE_IP: Ipv4Addr = Ipv4Addr::new(10, 255, 255, 1);
+
+/// Start (once) a loopback TCP server that only logs what its clients send
+/// and returns its address. Used by `--capture-offline-tcp`.
+fn capture_server_addr() -> Option<SocketAddr> {
+    static ADDR: std::sync::OnceLock<Option<SocketAddr>> = std::sync::OnceLock::new();
+    *ADDR.get_or_init(|| {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).ok()?;
+        let addr = listener.local_addr().ok()?;
+        std::thread::spawn(move || {
+            for (id, connection) in listener.incoming().enumerate() {
+                let Ok(mut stream) = connection else {
+                    continue;
+                };
+                std::thread::spawn(move || {
+                    let mut total = 0usize;
+                    let mut buf = [0u8; 4096];
+                    loop {
+                        match stream.read(&mut buf) {
+                            Ok(0) => {
+                                log!("capture-server #{}: peer closed after {} bytes", id, total);
+                                break;
+                            }
+                            Ok(n) => {
+                                total += n;
+                                let shown = &buf[..n.min(256)];
+                                let hex: Vec<String> =
+                                    shown.iter().map(|b| format!("{:02x}", b)).collect();
+                                let ascii: String = shown
+                                    .iter()
+                                    .map(|&b| if (0x20..0x7f).contains(&b) { b as char } else { '.' })
+                                    .collect();
+                                log!(
+                                    "capture-server #{}: received {} bytes (total {}): hex={} ascii={}",
+                                    id,
+                                    n,
+                                    total,
+                                    hex.join(" "),
+                                    ascii
+                                );
+                            }
+                            Err(e) => {
+                                log!("capture-server #{}: read error: {}", id, e);
+                                break;
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        Some(addr)
+    })
+}
+
 fn connect(
     env: &mut Environment,
     socket: i32,
@@ -863,6 +918,28 @@ fn connect(
         socket_address
     );
     if !env.options.network_access {
+        if env.options.capture_offline_tcp
+            && socket_address.ip() == std::net::IpAddr::V4(OFFLINE_FAKE_IP)
+        {
+            if let Some(local) = capture_server_addr() {
+                match TcpStream::connect(local) {
+                    Ok(host_stream) if host_stream.set_nonblocking(true).is_ok() => {
+                        log!(
+                            "connect({}, {:?}): network access is disabled, connected to the local capture server instead",
+                            socket,
+                            socket_address
+                        );
+                        State::get_mut(env)
+                            .sockets
+                            .get_mut(&socket)
+                            .unwrap()
+                            .tcp_stream = Some(host_stream);
+                        return 0;
+                    }
+                    _ => {}
+                }
+            }
+        }
         log!(
             "connect({}, {:?}): network access is disabled, returning ENETUNREACH",
             socket,
