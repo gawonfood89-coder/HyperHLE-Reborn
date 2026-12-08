@@ -52,7 +52,7 @@ impl HostObject for NSURLConnectionHostObject {}
 /// shows a "Network Error" retry dialog. Give those two requests a small
 /// text/XML body instead (`?key=(null)` is normal on a first launch). Matching is on
 /// the request URL only, never on the app identifier.
-fn fake_body_for_url(url: Option<&str>, now_secs: u64) -> String {
+fn fake_body_for_url(url: Option<&str>, now_secs: u64, item_override: Option<&str>) -> String {
     let Some(url) = url else {
         return "{}".to_string();
     };
@@ -69,10 +69,14 @@ fn fake_body_for_url(url: Option<&str>, now_secs: u64) -> String {
         // The SDK reads this reply with an XML parser whose delegate only looks
         // at <jhs> and <item> elements. It hashes the <item> text with MD5 and
         // compares the digest with <jhs>; a mismatch makes it show a "data
-        // tampering" warning. Newer SDK builds also split the <item> text at
-        // ';' and appear to read field 0 as a status flag (0 = failure), so send
-        // twelve fields starting with 1; the digest is MD5 of exactly that text.
-        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><result><jhs>c9f2b668b0cb31925d825594581381bd</jhs><item>1;1;1;1;1;1;1;1;1;1;1;1</item></result>".to_string();
+        // tampering" warning. Newer SDK builds do more with the <item> text,
+        // so it can be chosen with --fake-check-item=; the digest follows it.
+        let item = item_override.unwrap_or("0;0;0;0;0;0;0;0;0;0;0;0");
+        use digest::Digest;
+        let digest = format!("{:x}", md5::Md5::digest(item.as_bytes()));
+        return format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><r><jhs>{digest}</jhs><item>{item}</item></r>"
+        );
     }
     "{}".to_string()
 }
@@ -100,13 +104,14 @@ fn make_fake_success_data(env: &mut crate::Environment, request: id) -> id {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let body = fake_body_for_url(url_string.as_deref(), now_secs);
+    let item_override = env.options.fake_check_item.clone();
+    let body = fake_body_for_url(url_string.as_deref(), now_secs, item_override.as_deref());
     if body != "{}" {
         // Record how the app handles this reply: its next few thousand
         // data-handling messages are logged ("MSGTRACE ...").
         crate::objc::arm_message_trace(4000);
         log!(
-            "NSURLConnection: [build-marker v10] fake success for {:?} uses body {}",
+            "NSURLConnection: [build-marker v11] fake success for {:?} uses body {}",
             url_string,
             body
         );
