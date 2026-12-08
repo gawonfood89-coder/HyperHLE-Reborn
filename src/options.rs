@@ -480,6 +480,10 @@ pub struct Options {
     /// local capture server that logs what the app sends (and never answers),
     /// instead of failing with ENETUNREACH. Opt-in.
     pub capture_offline_tcp: bool,
+    /// Text of the `<item>` element in the offline fake reply to Gamevil's
+    /// launcher-SDK "check data" request (`--fake-check-item=`). `None` keeps
+    /// the built-in default. The matching `<jhs>` digest is computed from it.
+    pub fake_check_item: Option<String>,
     /// Wrap every guest GL entry point with a `glGetError()` check after the
     /// call and log the source location (in `gles_guest.rs`) of any non-zero
     /// error. Useful when an app silently misrenders (e.g. a black screen
@@ -643,6 +647,7 @@ impl Default for Options {
             ignore_main_runloop_stop: false,
             assume_network_reachable: false,
             capture_offline_tcp: false,
+            fake_check_item: None,
             trace_gl_errors: false,
             verbose_gles: false,
             gles_native: false,
@@ -1023,6 +1028,8 @@ impl Options {
             self.capture_offline_tcp = true;
         } else if arg == "--no-capture-offline-tcp" {
             self.capture_offline_tcp = false;
+        } else if let Some(value) = arg.strip_prefix("--fake-check-item=") {
+            self.fake_check_item = Some(value.to_string());
         } else if arg == "--trace-gl-errors" {
             self.trace_gl_errors = true;
         } else if arg == "--no-trace-gl-errors" {
