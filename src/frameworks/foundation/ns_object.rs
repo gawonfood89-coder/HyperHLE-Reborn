@@ -38,7 +38,33 @@ use self::kvc_helpers::{
 // while iterating) was previously undefined behaviour. Locks must never be
 // held across a `msg!`/`msg_send` call, since guest code can re-enter these
 // same accessors.
-pub static CANCELLED_PERFORMS: Mutex<Vec<(u32, Option<String>)>> = Mutex::new(Vec::new());
+// Pending `performSelector:withObject:afterDelay:` timers: (timer bits, target bits, selector name).
+// `cancelPreviousPerformRequestsWithTarget:` invalidates only the timers that are already scheduled,
+// as on iOS. (Recording cancellations as tombstones instead dropped requests scheduled *after* the
+// cancel, e.g. the usual "cancel, then schedule again" pattern, and a target-wide cancel dropped
+// every later request to that target.)
+pub static PENDING_PERFORMS: Mutex<Vec<(u32, u32, String)>> = Mutex::new(Vec::new());
+
+/// Invalidate the pending performSelector timers for `target` (only those for `selector` if given).
+fn cancel_pending_performs(env: &mut Environment, target: id, selector: Option<String>) {
+    let target_bits = target.to_bits();
+    let timers: Vec<u32> = {
+        let mut pending = PENDING_PERFORMS.lock().unwrap();
+        let mut timers = Vec::new();
+        pending.retain(|(timer_bits, t, sel)| {
+            let matches = *t == target_bits && selector.as_ref().map_or(true, |s| s == sel);
+            if matches {
+                timers.push(*timer_bits);
+            }
+            !matches
+        });
+        timers
+    };
+    for timer_bits in timers {
+        let timer: id = crate::mem::MutPtr::from_bits(timer_bits);
+        let _: () = msg![env; timer invalidate];
+    }
+}
 
 // Хранилище для динамических свойств KVC (когда NIB устанавливает кастомные IBOutlet на базовые классы)
 pub static DYNAMIC_KVC_STORAGE: Mutex<Vec<(u32, String, u32)>> = Mutex::new(Vec::new());
@@ -422,17 +448,11 @@ pub const CLASSES: ClassExports = objc_classes! {
                                      selector:(SEL)selector
                                        object:(id)_object {
     let sel_str = selector.as_str(&env.mem).to_string();
-    CANCELLED_PERFORMS
-        .lock()
-        .unwrap()
-        .push((target.to_bits(), Some(sel_str)));
+    cancel_pending_performs(env, target, Some(sel_str));
 }
 
 + (())cancelPreviousPerformRequestsWithTarget:(id)target {
-    CANCELLED_PERFORMS
-        .lock()
-        .unwrap()
-        .push((target.to_bits(), None));
+    cancel_pending_performs(env, target, None);
 }
 
 - (id)init {
@@ -836,6 +856,11 @@ pub const CLASSES: ClassExports = objc_classes! {
     let run_loop: id = msg_class![env; NSRunLoop mainRunLoop];
     let mode: id = get_static_str(env, NSDefaultRunLoopMode);
     () = msg![env; run_loop addTimer:timer forMode:mode];
+    let sel_name = sel.as_str(&env.mem).to_string();
+    PENDING_PERFORMS
+        .lock()
+        .unwrap()
+        .push((timer.to_bits(), this.to_bits(), sel_name));
 }
 
 // `- (void)performSelectorOnMainThread:(SEL)selector withObject:(id)arg
@@ -973,6 +998,12 @@ pub const CLASSES: ClassExports = objc_classes! {
             .map(|pos| semaphores.remove(pos).1)
     };
 
+    let which_bits = which.to_bits();
+    PENDING_PERFORMS
+        .lock()
+        .unwrap()
+        .retain(|(timer_bits, _, _)| *timer_bits != which_bits);
+
     let dict: id = msg![env; which userInfo];
     let sel_key: id = get_static_str(env, "SEL");
     let sel_str_id: id = msg![env; dict objectForKey:sel_key];
@@ -1032,31 +1063,10 @@ pub const CLASSES: ClassExports = objc_classes! {
 
     let arg_key: id = get_static_str(env, "arg");
     let arg: id = msg![env; dict objectForKey:arg_key];
-    let target_bits = this.to_bits();
-    let mut cancelled = false;
-
-    {
-        let mut cancelled_performs = CANCELLED_PERFORMS.lock().unwrap();
-        if let Some(pos) = cancelled_performs
-            .iter()
-            .position(|x| x.0 == target_bits && x.1.as_deref() == Some(sel_str.as_str()))
-        {
-            cancelled_performs.remove(pos);
-            cancelled = true;
-        } else if cancelled_performs
-            .iter()
-            .any(|x| x.0 == target_bits && x.1.is_none())
-        {
-            cancelled = true;
-        }
-    }
-
-    if !cancelled { log!("DROPPED performSelector: target={:?} sel={} (cancelled by CANCELLED_PERFORMS)", this, sel_str);
-        if sel.as_str(&env.mem).ends_with(':') {
-            () = msg_send(env, (this, sel, arg));
-        } else {
-            () = msg_send(env, (this, sel));
-        }
+    if sel.as_str(&env.mem).ends_with(':') {
+        () = msg_send(env, (this, sel, arg));
+    } else {
+        () = msg_send(env, (this, sel));
     }
 
     if let Some(sem_bits) = sem_to_post {
