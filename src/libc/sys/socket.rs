@@ -895,7 +895,17 @@ fn capture_server_addr(reply: Option<String>) -> Option<SocketAddr> {
                                     hex.join(" "),
                                     ascii
                                 );
-                                if let Some(mode) = &reply {
+                                if let Some(modes) = &reply {
+                                    // `a,b,c`: the first chunk received (over all
+                                    // connections) is answered like `a`, the
+                                    // second like `b`, and so on; the last one
+                                    // repeats.
+                                    static CHUNKS: std::sync::atomic::AtomicUsize =
+                                        std::sync::atomic::AtomicUsize::new(0);
+                                    let index =
+                                        CHUNKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    let list: Vec<&str> = modes.split(',').collect();
+                                    let mode = list[index.min(list.len() - 1)];
                                     if let Some(answer) = capture_reply(mode, &buf[..n]) {
                                         let shown: Vec<String> = answer
                                             .iter()
