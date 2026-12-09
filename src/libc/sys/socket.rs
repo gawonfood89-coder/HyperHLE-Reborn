@@ -884,13 +884,54 @@ pub static CAPTURE_REPLY_SENT: std::sync::atomic::AtomicBool =
 /// Number of guest waits already logged after the capture reply.
 static CAPTURE_WAIT_LOGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Log a guest thread about to block (semaphore, condition variable, mutex), but only after the
-/// capture server has answered, so the log shows what the app waits for once the reply is in.
-pub fn log_guest_wait(thread: impl std::fmt::Display, what: impl FnOnce() -> String) {
+/// Most recent guest wait per thread: (thread, kind, object address). Recorded for every wait,
+/// without formatting, so a blocked thread can report what its lock owner was waiting for.
+pub static LAST_GUEST_WAIT: std::sync::Mutex<Vec<(usize, &'static str, u32)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Remember that guest `thread` is about to block on `kind` (sem/cond/mutex) object `addr`, and
+/// log it once the capture server has answered.
+pub fn log_guest_wait(thread: usize, kind: &'static str, addr: u32) {
+    {
+        let mut last = LAST_GUEST_WAIT.lock().unwrap();
+        match last.iter_mut().find(|e| e.0 == thread) {
+            Some(entry) => {
+                entry.1 = kind;
+                entry.2 = addr;
+            }
+            None => last.push((thread, kind, addr)),
+        }
+    }
     if CAPTURE_REPLY_SENT.load(std::sync::atomic::Ordering::Relaxed)
         && CAPTURE_WAIT_LOGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 300
     {
-        log!("guest wait: thread {} {}", thread, what());
+        log!("guest wait: thread {} {}(0x{:x})", thread, kind, addr);
+    }
+}
+
+/// The last recorded guest wait of `thread`, if any.
+pub fn last_guest_wait(thread: usize) -> Option<(&'static str, u32)> {
+    LAST_GUEST_WAIT
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|e| e.0 == thread)
+        .map(|e| (e.1, e.2))
+}
+
+/// Log a guest mutex block: who holds it and what that holder was last waiting for.
+pub fn log_mutex_block(thread: usize, mutex_id: u64, owner: usize, lock_count: u32) {
+    if CAPTURE_REPLY_SENT.load(std::sync::atomic::Ordering::Relaxed)
+        && CAPTURE_WAIT_LOGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 300
+    {
+        log!(
+            "mutex block: thread {} waits for mutex #{} held by thread {} (count {}); owner's last wait: {:?}",
+            thread,
+            mutex_id,
+            owner,
+            lock_count,
+            last_guest_wait(owner)
+        );
     }
 }
 
