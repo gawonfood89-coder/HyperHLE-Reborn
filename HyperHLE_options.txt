@@ -38,7 +38,7 @@ com.popcap.ios.PvZ2: --device-family=iphone-4 --no-corrupt-game
 
 com.gamevil.zenonia3: --landscape-left --ignore-status-bar-orientation --present-mode=readback
 com.com2us.feanor2: --landscape-right --ignore-status-bar-orientation --present-mode=readback --ui-scale=1
-com.gamevil.zenonia5free: --landscape-left --ignore-status-bar-orientation --present-mode=readback --no-network-access --assume-network-reachable --capture-offline-tcp
+com.gamevil.zenonia5free: --landscape-left --ignore-status-bar-orientation --present-mode=readback --no-network-access --assume-network-reachable --capture-offline-tcp --fake-check-item=N --capture-offline-tcp-reply=hdr,0c0000010200000000000000 
 com.nhncorp.SKANIMAK: --landscape-left --ignore-status-bar-orientation --present-mode=readback --no-network-access
 com.gamevil.doz.free: --landscape-left --assume-network-reachable
 com.gamevil.illusia: --landscape-left --ignore-status-bar-orientation --present-mode=readback
