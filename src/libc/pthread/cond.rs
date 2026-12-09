@@ -222,9 +222,7 @@ pub fn pthread_cond_wait(
         env.current_thread,
         cond
     );
-    crate::libc::sys::socket::log_guest_wait(env.current_thread, || {
-        format!("pthread_cond_wait({:?})", cond)
-    });
+    crate::libc::sys::socket::log_guest_wait(env.current_thread, "pthread_cond_wait", cond.to_bits());
     cond_trace(env, "wait", cond);
 
     let current_thread = env.current_thread;
