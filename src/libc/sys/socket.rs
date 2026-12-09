@@ -877,6 +877,17 @@ fn socket_is_capture(env: &mut Environment, socket: i32) -> bool {
         .is_some_and(|peer| peer == *server)
 }
 
+/// Number of `select` read checks already logged for capture sockets.
+static CAPTURE_SELECT_LOGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether `stream` is the app's connection to the capture server.
+fn stream_is_capture(stream: &TcpStream) -> bool {
+    let Some(Some(server)) = CAPTURE_SERVER_ADDR.get() else {
+        return false;
+    };
+    stream.peer_addr().ok().is_some_and(|peer| peer == *server)
+}
+
 /// First bytes of a buffer as spaced hex, for the capture log.
 fn hex_preview(bytes: &[u8]) -> String {
     bytes
@@ -1272,7 +1283,20 @@ fn select(
                         };
                         // Peek just one byte to check if we have some data
                         let mut buf = [0; 1];
-                        match stream.peek(&mut buf) {
+                        let peek_result = stream.peek(&mut buf);
+                        if stream_is_capture(stream)
+                            && CAPTURE_SELECT_LOGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 200
+                        {
+                            log!(
+                                "capture-client: select(fd {}) read check -> {}",
+                                fd,
+                                match &peek_result {
+                                    Ok(n) => format!("{} byte(s) available", n),
+                                    Err(e) => format!("error {:?}", e.kind()),
+                                }
+                            );
+                        }
+                        match peek_result {
                             Ok(received) => {
                                 log_dbg!("select: received {} bytes (at least)", received);
                                 // Set bit back
