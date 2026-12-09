@@ -60,6 +60,12 @@ fn cancel_pending_performs(env: &mut Environment, target: id, selector: Option<S
         });
         timers
     };
+    log!(
+        "performSelector: cancel target={:?} selector={:?} -> {} pending timer(s) invalidated",
+        target,
+        selector,
+        timers.len()
+    );
     for timer_bits in timers {
         let timer: id = crate::mem::MutPtr::from_bits(timer_bits);
         let _: () = msg![env; timer invalidate];
@@ -857,6 +863,12 @@ pub const CLASSES: ClassExports = objc_classes! {
     let mode: id = get_static_str(env, NSDefaultRunLoopMode);
     () = msg![env; run_loop addTimer:timer forMode:mode];
     let sel_name = sel.as_str(&env.mem).to_string();
+    log!(
+        "performSelector: scheduled {} on {:?} after {}s",
+        sel_name,
+        this,
+        delay
+    );
     PENDING_PERFORMS
         .lock()
         .unwrap()
@@ -1008,6 +1020,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     let sel_key: id = get_static_str(env, "SEL");
     let sel_str_id: id = msg![env; dict objectForKey:sel_key];
     let sel_str = to_rust_string(env, sel_str_id).into_owned();
+    log!("performSelector: firing {} (timer {:?})", sel_str, which);
 
     // The stored selector name should always be present, but guard against a
     // missing/empty entry (e.g. the timer's userInfo dictionary was released
