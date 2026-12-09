@@ -1886,16 +1886,28 @@ fn recvfrom(
                     let got = num_bytes_read.min(i32::MAX as usize);
                     let lr = env.cpu.regs()[14];
                     let r9 = env.cpu.regs()[9];
+                    let sp = env.cpu.regs()[13];
+                    // Top of the guest stack: saved return addresses show who called recv.
+                    let stack: Vec<String> = (0..24u32)
+                        .map(|i| {
+                            let w: u32 = env
+                                .mem
+                                .read(crate::mem::ConstPtr::<u32>::from_bits(sp + i * 4));
+                            format!("{:08x}", w)
+                        })
+                        .collect();
                     let shown = env.mem.bytes_at(buffer.cast::<u8>(), got as GuestUSize);
                     log!(
-                        "capture-client: fd {} recv(len {}, flags {:#x}) -> {} bytes: hex={} lr=0x{:x} r9=0x{:x}",
+                        "capture-client: fd {} recv(len {}, flags {:#x}) -> {} bytes: hex={} lr=0x{:x} r9=0x{:x} sp=0x{:x} stack=[{}]",
                         socket,
                         length,
                         flags,
                         got,
                         hex_preview(shown),
                         lr,
-                        r9
+                        r9,
+                        sp,
+                        stack.join(" ")
                     );
                 }
                 // Cap at i32::MAX so a huge (guest-bug) count can never fail the
