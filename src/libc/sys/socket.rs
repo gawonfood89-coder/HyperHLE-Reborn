@@ -1884,14 +1884,18 @@ fn recvfrom(
                 );
                 if capture {
                     let got = num_bytes_read.min(i32::MAX as usize);
+                    let lr = env.cpu.regs()[14];
+                    let r9 = env.cpu.regs()[9];
                     let shown = env.mem.bytes_at(buffer.cast::<u8>(), got as GuestUSize);
                     log!(
-                        "capture-client: fd {} recv(len {}, flags {:#x}) -> {} bytes: hex={}",
+                        "capture-client: fd {} recv(len {}, flags {:#x}) -> {} bytes: hex={} lr=0x{:x} r9=0x{:x}",
                         socket,
                         length,
                         flags,
                         got,
-                        hex_preview(shown)
+                        hex_preview(shown),
+                        lr,
+                        r9
                     );
                 }
                 // Cap at i32::MAX so a huge (guest-bug) count can never fail the
