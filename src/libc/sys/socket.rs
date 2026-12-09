@@ -858,9 +858,37 @@ fn capture_reply(mode: &str, request: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+/// Address of the `--capture-offline-tcp` server, once it has been started.
+static CAPTURE_SERVER_ADDR: std::sync::OnceLock<Option<SocketAddr>> = std::sync::OnceLock::new();
+
+/// Number of guest `recv` results already logged for capture sockets.
+static CAPTURE_CLIENT_LOGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether guest socket `socket` is the app's connection to the capture server.
+fn socket_is_capture(env: &mut Environment, socket: i32) -> bool {
+    let Some(Some(server)) = CAPTURE_SERVER_ADDR.get() else {
+        return false;
+    };
+    State::get(env)
+        .sockets
+        .get(&socket)
+        .and_then(|sock| sock.tcp_stream.as_ref())
+        .and_then(|stream| stream.peer_addr().ok())
+        .is_some_and(|peer| peer == *server)
+}
+
+/// First bytes of a buffer as spaced hex, for the capture log.
+fn hex_preview(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .take(64)
+        .map(|b| format!("{:02x}", b))
+        .collect::<Vec<String>>()
+        .join(" ")
+}
+
 fn capture_server_addr(reply: Option<String>) -> Option<SocketAddr> {
-    static ADDR: std::sync::OnceLock<Option<SocketAddr>> = std::sync::OnceLock::new();
-    *ADDR.get_or_init(|| {
+    *CAPTURE_SERVER_ADDR.get_or_init(|| {
         let listener = TcpListener::bind(("127.0.0.1", 0)).ok()?;
         let addr = listener.local_addr().ok()?;
         std::thread::spawn(move || {
@@ -1753,6 +1781,7 @@ fn recvfrom(
     // RakNet's RecvFromLoop uses a blocking UDP socket and immediately retries
     // after a negative recvfrom result. Returning EAGAIN while idle makes that
     // guest thread spin instead of waiting for a packet.
+    let capture = socket_is_capture(env, socket);
     loop {
         match try_recvfrom(env, socket, type_, buffer, length, peek) {
             Ok((num_bytes_read, addr)) => {
@@ -1767,11 +1796,34 @@ fn recvfrom(
                     num_bytes_read,
                     addr
                 );
+                if capture {
+                    let got = num_bytes_read.min(i32::MAX as usize);
+                    let shown = env.mem.bytes_at(buffer.cast::<u8>(), got as GuestUSize);
+                    log!(
+                        "capture-client: fd {} recv(len {}, flags {:#x}) -> {} bytes: hex={}",
+                        socket,
+                        length,
+                        flags,
+                        got,
+                        hex_preview(shown)
+                    );
+                }
                 // Cap at i32::MAX so a huge (guest-bug) count can never fail the
                 // conversion to the ssize_t-compatible return type.
                 return num_bytes_read.min(i32::MAX as usize) as i32;
             }
             Err(EAGAIN) => {
+                if capture
+                    && CAPTURE_CLIENT_LOGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 200
+                {
+                    log!(
+                        "capture-client: fd {} recv(len {}, flags {:#x}) has no data yet (blocking: {})",
+                        socket,
+                        length,
+                        flags,
+                        blocking_recvfrom_should_wait(nonblocking, flags, true)
+                    );
+                }
                 let has_host_socket =
                     State::get(env)
                         .sockets
@@ -2422,9 +2474,14 @@ pub const FUNCTIONS: FunctionExports = &[
 
 /// A helper to close a socket, not a part of API
 pub fn close_socket(env: &mut Environment, socket: i32) -> bool {
+    let capture = socket_is_capture(env, socket);
     // True when the socket existed and was removed (the old is_none()
     // check had the sense inverted).
-    State::get_mut(env).sockets.remove(&socket).is_some()
+    let removed = State::get_mut(env).sockets.remove(&socket).is_some();
+    if removed && capture {
+        log!("capture-client: app closed fd {}", socket);
+    }
+    removed
 }
 
 /// Duplicate a host socket handle for [duplicate_socket]. A refusal from the
