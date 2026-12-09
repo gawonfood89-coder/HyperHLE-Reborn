@@ -877,6 +877,23 @@ fn socket_is_capture(env: &mut Environment, socket: i32) -> bool {
         .is_some_and(|peer| peer == *server)
 }
 
+/// Set once the capture server has written its reply; guest waits are logged after this.
+pub static CAPTURE_REPLY_SENT: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Number of guest waits already logged after the capture reply.
+static CAPTURE_WAIT_LOGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Log a guest thread about to block (semaphore, condition variable, mutex), but only after the
+/// capture server has answered, so the log shows what the app waits for once the reply is in.
+pub fn log_guest_wait(thread: impl std::fmt::Display, what: impl FnOnce() -> String) {
+    if CAPTURE_REPLY_SENT.load(std::sync::atomic::Ordering::Relaxed)
+        && CAPTURE_WAIT_LOGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 300
+    {
+        log!("guest wait: thread {} {}", thread, what());
+    }
+}
+
 /// Number of `select` read checks already logged for capture sockets.
 static CAPTURE_SELECT_LOGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -952,6 +969,10 @@ fn capture_server_addr(reply: Option<String>) -> Option<SocketAddr> {
                                             .map(|b| format!("{:02x}", b))
                                             .collect();
                                         if stream.write_all(&answer).is_ok() {
+                                            CAPTURE_REPLY_SENT.store(
+                                                true,
+                                                std::sync::atomic::Ordering::Relaxed,
+                                            );
                                             log!(
                                                 "capture-server #{}: replied with {} bytes: hex={}",
                                                 id,
