@@ -48,7 +48,14 @@ pub const CLASSES: ClassExports = objc_classes! {
     // Устанавливаем стиль (пока просто заглушка, если нужно расширить)
     let _: () = msg![env; this setActivityIndicatorViewStyle: _style];
     // UIKit gives the indicator a default size; with no size nothing can be drawn.
-    let _: () = msg![env; this setFrame: CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 37.0, height: 37.0 } }];
+    let default_frame = CGRect {
+        origin: CGPoint { x: 0.0, y: 0.0 },
+        size: CGSize {
+            width: 37.0,
+            height: 37.0,
+        },
+    };
+    let _: () = msg![env; this setFrame:default_frame];
     this
 }
 
