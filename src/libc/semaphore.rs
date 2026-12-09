@@ -286,6 +286,7 @@ pub fn sem_wait(env: &mut Environment, sem: MutPtr<sem_t>) -> i32 {
     // -1 with `errno == EINVAL` if `sem` is not a valid semaphore. `sem_wait`
     // blocks, so `sem_decrement(_, true)` only returns `false` when the
     // semaphore is unknown; treat that as the documented EINVAL failure.
+    crate::libc::sys::socket::log_guest_wait(env.current_thread, || format!("sem_wait({:?})", sem));
     if env.sem_decrement(sem, true) {
         0 // success
     } else {
