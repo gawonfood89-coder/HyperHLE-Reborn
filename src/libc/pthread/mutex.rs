@@ -245,9 +245,7 @@ pub fn pthread_mutex_lock(env: &mut Environment, mutex: MutPtr<pthread_mutex_t>)
     let Some(id) = mutex_id(env, mutex) else {
         return EINVAL;
     };
-    crate::libc::sys::socket::log_guest_wait(env.current_thread, || {
-        format!("pthread_mutex_lock({:?})", mutex)
-    });
+    crate::libc::sys::socket::log_guest_wait(env.current_thread, "pthread_mutex_lock", mutex.to_bits());
     env.lock_mutex(id).err().unwrap_or(0)
 }
 
