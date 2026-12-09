@@ -272,6 +272,12 @@ impl Environment {
         mutex.waiting_count += 1;
 
         // Mutex is already locked, block thread until it isn't.
+        crate::libc::sys::socket::log_mutex_block(
+            current_thread,
+            mutex_id,
+            locking_thread,
+            lock_count.get(),
+        );
         self.block_on_mutex(mutex_id);
         // Lock count is always 1 after a thread-blocking lock.
         Ok(1)
