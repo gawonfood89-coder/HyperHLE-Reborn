@@ -834,7 +834,31 @@ const OFFLINE_FAKE_IP: Ipv4Addr = Ipv4Addr::new(10, 255, 255, 1);
 
 /// Start (once) a loopback TCP server that only logs what its clients send
 /// and returns its address. Used by `--capture-offline-tcp`.
-fn capture_server_addr() -> Option<SocketAddr> {
+/// Build the answer the capture server gives to `request`, for the mode set
+/// with `--capture-offline-tcp-reply=` (see that option's help text).
+fn capture_reply(mode: &str, request: &[u8]) -> Option<Vec<u8>> {
+    match mode {
+        "echo" => Some(request.to_vec()),
+        "hdr" => {
+            if request.len() >= 4 {
+                Some(vec![4, 0, request[2], request[3]])
+            } else {
+                None
+            }
+        }
+        hex => {
+            if hex.is_empty() || hex.len() % 2 != 0 {
+                return None;
+            }
+            (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok())
+                .collect()
+        }
+    }
+}
+
+fn capture_server_addr(reply: Option<String>) -> Option<SocketAddr> {
     static ADDR: std::sync::OnceLock<Option<SocketAddr>> = std::sync::OnceLock::new();
     *ADDR.get_or_init(|| {
         let listener = TcpListener::bind(("127.0.0.1", 0)).ok()?;
@@ -844,6 +868,7 @@ fn capture_server_addr() -> Option<SocketAddr> {
                 let Ok(mut stream) = connection else {
                     continue;
                 };
+                let reply = reply.clone();
                 std::thread::spawn(move || {
                     let mut total = 0usize;
                     let mut buf = [0u8; 4096];
@@ -870,6 +895,23 @@ fn capture_server_addr() -> Option<SocketAddr> {
                                     hex.join(" "),
                                     ascii
                                 );
+                                if let Some(mode) = &reply {
+                                    if let Some(answer) = capture_reply(mode, &buf[..n]) {
+                                        let shown: Vec<String> = answer
+                                            .iter()
+                                            .take(64)
+                                            .map(|b| format!("{:02x}", b))
+                                            .collect();
+                                        if stream.write_all(&answer).is_ok() {
+                                            log!(
+                                                "capture-server #{}: replied with {} bytes: hex={}",
+                                                id,
+                                                answer.len(),
+                                                shown.join(" ")
+                                            );
+                                        }
+                                    }
+                                }
                             }
                             Err(e) => {
                                 log!("capture-server #{}: read error: {}", id, e);
@@ -921,7 +963,7 @@ fn connect(
         if env.options.capture_offline_tcp
             && socket_address.ip() == std::net::IpAddr::V4(OFFLINE_FAKE_IP)
         {
-            if let Some(local) = capture_server_addr() {
+            if let Some(local) = capture_server_addr(env.options.capture_tcp_reply.clone()) {
                 match TcpStream::connect(local) {
                     Ok(host_stream) if host_stream.set_nonblocking(true).is_ok() => {
                         log!(
