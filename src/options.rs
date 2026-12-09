@@ -480,6 +480,10 @@ pub struct Options {
     /// local capture server that logs what the app sends (and never answers),
     /// instead of failing with ENETUNREACH. Opt-in.
     pub capture_offline_tcp: bool,
+    /// What the `--capture-offline-tcp` server sends back to the app after
+    /// each chunk it receives: `echo`, `hdr` or raw hex digits
+    /// (`--capture-offline-tcp-reply=`). `None` means it stays silent.
+    pub capture_tcp_reply: Option<String>,
     /// Text of the `<item>` element in the offline fake reply to Gamevil's
     /// launcher-SDK "check data" request (`--fake-check-item=`). `None` keeps
     /// the built-in default. The matching `<jhs>` digest is computed from it.
@@ -647,6 +651,7 @@ impl Default for Options {
             ignore_main_runloop_stop: false,
             assume_network_reachable: false,
             capture_offline_tcp: false,
+            capture_tcp_reply: None,
             fake_check_item: None,
             trace_gl_errors: false,
             verbose_gles: false,
@@ -1028,6 +1033,12 @@ impl Options {
             self.capture_offline_tcp = true;
         } else if arg == "--no-capture-offline-tcp" {
             self.capture_offline_tcp = false;
+        } else if let Some(value) = arg.strip_prefix("--capture-offline-tcp-reply=") {
+            self.capture_tcp_reply = if value.is_empty() {
+                None
+            } else {
+                Some(value.to_string())
+            };
         } else if let Some(value) = arg.strip_prefix("--fake-check-item=") {
             self.fake_check_item = Some(value.to_string());
         } else if arg == "--trace-gl-errors" {
