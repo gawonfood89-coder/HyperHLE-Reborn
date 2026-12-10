@@ -210,6 +210,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (())pushViewController:(id)view_controller animated:(bool)animated {
     if view_controller == nil { return; }
+    if crate::libc::sys::socket::capture_ui_log_allowed() {
+        let vc_class: crate::objc::Class = msg![env; view_controller class];
+        let vc_name = env.objc.get_class_name(vc_class).to_owned();
+        log!("post-reply pushViewController: class={}", vc_name);
+    }
 
     let previous: id = msg![env; this topViewController];
 
