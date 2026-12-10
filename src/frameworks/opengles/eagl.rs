@@ -1464,6 +1464,29 @@ pub const CLASSES: ClassExports = objc_classes! {
                 }
             }
         }
+        // Sample where the guest is while the main loop presents a frame (PC, LR, stack).
+        // Repeated samples show the loop function the app spends its time in.
+        if matches!(n, 120 | 240 | 480 | 960) && crate::libc::sys::socket::CAPTURE_REPLY_SENT.load(std::sync::atomic::Ordering::Relaxed) {
+            let pc = env.cpu.regs()[15];
+            let lr = env.cpu.regs()[14];
+            let sp = env.cpu.regs()[13];
+            let stack: Vec<String> = (0..32u32)
+                .map(|i| {
+                    let w: u32 = env
+                        .mem
+                        .read(crate::mem::ConstPtr::<u32>::from_bits(sp + i * 4));
+                    format!("{:08x}", w)
+                })
+                .collect();
+            log!(
+                "guest-sample frame {}: pc=0x{:x} lr=0x{:x} sp=0x{:x} stack=[{}]",
+                n,
+                pc,
+                lr,
+                sp,
+                stack.join(" ")
+            );
+        }
         if n == 3000 && crate::env_flag_cached!("TOUCHHLE_TRACE_FRAME_CALLS") {
             crate::dyld::TRACE_HOST_CALLS.store(400, Ordering::Relaxed);
         }
