@@ -881,6 +881,9 @@ fn socket_is_capture(env: &mut Environment, socket: i32) -> bool {
 pub static CAPTURE_REPLY_SENT: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// Guest address of the most recent capture-server read (for the frame-time buffer dump).
+pub static CAPTURE_LAST_BUF: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 /// Number of guest waits already logged after the capture reply.
 static CAPTURE_WAIT_LOGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -1883,6 +1886,7 @@ fn recvfrom(
                     addr
                 );
                 if capture {
+                    CAPTURE_LAST_BUF.store(buffer.to_bits(), std::sync::atomic::Ordering::Relaxed);
                     let got = num_bytes_read.min(i32::MAX as usize);
                     let lr = env.cpu.regs()[14];
                     let r9 = env.cpu.regs()[9];
