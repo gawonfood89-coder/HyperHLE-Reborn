@@ -892,6 +892,15 @@ pub static CAPTURE_LAST_REGS: [std::sync::atomic::AtomicU32; 4] = [
     std::sync::atomic::AtomicU32::new(0),
 ];
 
+/// Post-reply UI logs (addSubview / presentViewController / pushViewController) are capped.
+static CAPTURE_UI_LOGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// True if a post-reply UI event should be logged now (after the capture server answered, capped).
+pub fn capture_ui_log_allowed() -> bool {
+    CAPTURE_REPLY_SENT.load(std::sync::atomic::Ordering::Relaxed)
+        && CAPTURE_UI_LOGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 300
+}
+
 /// Number of guest waits already logged after the capture reply.
 static CAPTURE_WAIT_LOGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
