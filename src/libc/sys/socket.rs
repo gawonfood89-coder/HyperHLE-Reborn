@@ -884,6 +884,14 @@ pub static CAPTURE_REPLY_SENT: std::sync::atomic::AtomicBool =
 /// Guest address of the most recent capture-server read (for the frame-time buffer dump).
 pub static CAPTURE_LAST_BUF: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// Guest r4..r7 at the most recent capture-server read (candidates for the packet object).
+pub static CAPTURE_LAST_REGS: [std::sync::atomic::AtomicU32; 4] = [
+    std::sync::atomic::AtomicU32::new(0),
+    std::sync::atomic::AtomicU32::new(0),
+    std::sync::atomic::AtomicU32::new(0),
+    std::sync::atomic::AtomicU32::new(0),
+];
+
 /// Number of guest waits already logged after the capture reply.
 static CAPTURE_WAIT_LOGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -1887,6 +1895,9 @@ fn recvfrom(
                 );
                 if capture {
                     CAPTURE_LAST_BUF.store(buffer.to_bits(), std::sync::atomic::Ordering::Relaxed);
+                    for (i, slot) in CAPTURE_LAST_REGS.iter().enumerate() {
+                        slot.store(env.cpu.regs()[4 + i], std::sync::atomic::Ordering::Relaxed);
+                    }
                     let got = num_bytes_read.min(i32::MAX as usize);
                     let lr = env.cpu.regs()[14];
                     let r9 = env.cpu.regs()[9];
