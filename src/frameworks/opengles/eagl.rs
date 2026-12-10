@@ -1419,6 +1419,25 @@ pub const CLASSES: ClassExports = objc_classes! {
                 n
             );
         }
+        // Every 300 frames, show the first 16 bytes of the last capture-server read buffer,
+        // so we can see whether the app consumes or overwrites the reply body.
+        if n % 300 == 0 && n <= 9000 {
+            let buf = crate::libc::sys::socket::CAPTURE_LAST_BUF
+                .load(std::sync::atomic::Ordering::Relaxed);
+            if buf != 0 {
+                let bytes = env
+                    .mem
+                    .bytes_at(crate::mem::ConstPtr::<u8>::from_bits(buf), 16)
+                    .to_vec();
+                let hex: Vec<String> = bytes.iter().map(|b| format!("{:02x}", b)).collect();
+                log!(
+                    "capture-buf frame {}: buf=0x{:x} first16={}",
+                    n,
+                    buf,
+                    hex.join(" ")
+                );
+            }
+        }
         if n == 3000 && crate::env_flag_cached!("TOUCHHLE_TRACE_FRAME_CALLS") {
             crate::dyld::TRACE_HOST_CALLS.store(400, Ordering::Relaxed);
         }
