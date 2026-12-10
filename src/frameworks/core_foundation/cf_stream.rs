@@ -413,6 +413,7 @@ fn alloc_read_stream(env: &mut Environment) -> CFReadStreamRef {
             offset: 0,
             data: Vec::new(),
             buffer: None,
+            delegate: None,
         }),
         &mut env.mem,
     )
@@ -430,6 +431,7 @@ fn alloc_write_stream(env: &mut Environment) -> CFWriteStreamRef {
             file_path: None,
             append: false,
             offset: 0,
+            delegate: None,
         }),
         &mut env.mem,
     )
