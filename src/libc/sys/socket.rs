@@ -1898,11 +1898,12 @@ fn recvfrom(
                         .collect();
                     let shown = env.mem.bytes_at(buffer.cast::<u8>(), got as GuestUSize);
                     log!(
-                        "capture-client: fd {} recv(len {}, flags {:#x}) -> {} bytes: hex={} lr=0x{:x} r9=0x{:x} sp=0x{:x} stack=[{}]",
+                        "capture-client: fd {} recv(len {}, flags {:#x}) -> {} bytes into buf=0x{:x}: hex={} lr=0x{:x} r9=0x{:x} sp=0x{:x} stack=[{}]",
                         socket,
                         length,
                         flags,
                         got,
+                        buffer.to_bits(),
                         hex_preview(shown),
                         lr,
                         r9,
