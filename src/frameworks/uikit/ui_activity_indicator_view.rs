@@ -77,14 +77,17 @@ pub const CLASSES: ClassExports = objc_classes! {
     // Diagnostics: is the indicator attached to a view (superview) and how big is it?
     let superview: id = msg![env; this superview];
     let frame: CGRect = msg![env; this frame];
+    // CGRect is a packed struct: copy the fields out instead of borrowing them for formatting.
+    let (fx, fy): (CGFloat, CGFloat) = (frame.origin.x, frame.origin.y);
+    let (fw, fh): (CGFloat, CGFloat) = (frame.size.width, frame.size.height);
     log!(
         "UIActivityIndicatorView: started animating [{:?}] superview={:?} frame=({:.0},{:.0} {:.0}x{:.0})",
         this,
         superview,
-        frame.origin.x,
-        frame.origin.y,
-        frame.size.width,
-        frame.size.height
+        fx,
+        fy,
+        fw,
+        fh
     );
 }
 
