@@ -1442,6 +1442,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (())addSubview:(id)view {
     if view == nil { return; }
+    if crate::libc::sys::socket::capture_ui_log_allowed() {
+        let child_class: Class = msg![env; view class];
+        let child_name = env.objc.get_class_name(child_class).to_owned();
+        log!("post-reply addSubview: parent={:?} child={:?} class={}", this, view, child_name);
+    }
 
     // Doodle Jump launch cross-promo workaround.
     //

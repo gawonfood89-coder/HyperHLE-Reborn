@@ -630,6 +630,14 @@ pub const CLASSES: ClassExports = objc_classes! {
         env.objc.get_class_name(modal_class).to_owned()
     };
     let presenter_class: Class = msg![env; this class];
+    if crate::libc::sys::socket::capture_ui_log_allowed() {
+        let presenter_name = env.objc.get_class_name(presenter_class).to_owned();
+        log!(
+            "post-reply presentModalViewController: presenter={} modal={}",
+            presenter_name,
+            modal_class_name
+        );
+    }
     let presenter_class_name = env.objc.get_class_name(presenter_class).to_owned();
     log!(
         "[(UIViewController*){:?} {} presentModalViewController:{:?} {} animated:{}]",
