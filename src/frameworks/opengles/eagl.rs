@@ -1419,23 +1419,49 @@ pub const CLASSES: ClassExports = objc_classes! {
                 n
             );
         }
-        // Every 300 frames, show the first 16 bytes of the last capture-server read buffer,
-        // so we can see whether the app consumes or overwrites the reply body.
-        if n % 300 == 0 && n <= 9000 {
+        // Watch the last capture-server read buffer and log only when its first 16 bytes change
+        // (the moment the app consumes/overwrites the reply). Also dump the memory the app's
+        // registers pointed to at that read, to find where the reply body was copied.
+        {
+            use std::sync::Mutex;
+            static LAST_BUF_BYTES: Mutex<Vec<u8>> = Mutex::new(Vec::new());
             let buf = crate::libc::sys::socket::CAPTURE_LAST_BUF
                 .load(std::sync::atomic::Ordering::Relaxed);
-            if buf != 0 {
+            if buf != 0 && n <= 20000 {
                 let bytes = env
                     .mem
                     .bytes_at(crate::mem::ConstPtr::<u8>::from_bits(buf), 16)
                     .to_vec();
-                let hex: Vec<String> = bytes.iter().map(|b| format!("{:02x}", b)).collect();
-                log!(
-                    "capture-buf frame {}: buf=0x{:x} first16={}",
-                    n,
-                    buf,
-                    hex.join(" ")
-                );
+                let mut last = LAST_BUF_BYTES.lock().unwrap();
+                if *last != bytes {
+                    let hex: Vec<String> = bytes.iter().map(|b| format!("{:02x}", b)).collect();
+                    log!(
+                        "capture-buf frame {}: buf=0x{:x} first16={}",
+                        n,
+                        buf,
+                        hex.join(" ")
+                    );
+                    for (i, slot) in crate::libc::sys::socket::CAPTURE_LAST_REGS.iter().enumerate() {
+                        let a = slot.load(std::sync::atomic::Ordering::Relaxed);
+                        // Only guest heap-looking pointers (skip zero and stack addresses).
+                        if (0x3000_0000..0x4000_0000).contains(&a) {
+                            let obj = env
+                                .mem
+                                .bytes_at(crate::mem::ConstPtr::<u8>::from_bits(a), 64)
+                                .to_vec();
+                            let objhex: Vec<String> =
+                                obj.iter().map(|b| format!("{:02x}", b)).collect();
+                            log!(
+                                "capture-obj frame {}: r{}=0x{:x} bytes64={}",
+                                n,
+                                i + 4,
+                                a,
+                                objhex.join(" ")
+                            );
+                        }
+                    }
+                    *last = bytes;
+                }
             }
         }
         if n == 3000 && crate::env_flag_cached!("TOUCHHLE_TRACE_FRAME_CALLS") {
