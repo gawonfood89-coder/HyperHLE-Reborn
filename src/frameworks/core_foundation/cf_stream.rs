@@ -10,7 +10,7 @@ use crate::frameworks::core_foundation::cf_allocator::CFAllocatorRef;
 use crate::frameworks::core_foundation::cf_string::CFStringRef;
 use crate::frameworks::core_foundation::cf_url::{kCFURLPOSIXPathStyle, CFURLCopyFileSystemPath};
 use crate::frameworks::core_foundation::{CFRelease, CFRetain, CFTypeRef};
-use crate::frameworks::foundation::ns_string;
+use crate::frameworks::foundation::{ns_string, NSInteger};
 use crate::fs::GuestPath;
 use crate::mem::{ConstPtr, MutPtr, MutVoidPtr, Ptr};
 use crate::objc::{id, msg, nil, objc_classes, ClassExports, HostObject};
@@ -287,6 +287,7 @@ struct CFReadStreamHostObject {
     offset: usize,
     data: Vec<u8>,
     buffer: Option<MutPtr<u8>>,
+    delegate: Option<id>,
 }
 impl HostObject for CFReadStreamHostObject {}
 
@@ -297,6 +298,21 @@ struct CFWriteStreamHostObject {
     file_path: Option<String>,
     append: bool,
     offset: usize,
+    delegate: Option<id>,
+}
+
+// NSStreamEvent values (same numbers as the iOS SDK).
+const NS_STREAM_EVENT_OPEN_COMPLETED: u32 = 1;
+const NS_STREAM_EVENT_HAS_SPACE_AVAILABLE: u32 = 4;
+
+/// Deliver a stream event to the stream's delegate, as `-stream:handleEvent:`.
+/// The delegate is read before the call so no host object borrow is held during it.
+fn deliver_stream_event(env: &mut Environment, stream: id, delegate: Option<id>, event: u32) {
+    if let Some(d) = delegate {
+        if d != nil {
+            let _: () = msg![env; d stream:stream handleEvent:event];
+        }
+    }
 }
 impl HostObject for CFWriteStreamHostObject {}
 
@@ -311,10 +327,24 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (CFStreamStatus)streamStatus {
     env.objc.borrow::<CFReadStreamHostObject>(this).status
 }
-- (())open {
+- (())setDelegate:(id)delegate {
     let host = env.objc.borrow_mut::<CFReadStreamHostObject>(this);
-    host.status = kCFStreamStatusOpen;
-    host.offset = 0;
+    host.delegate = if delegate == nil { None } else { Some(delegate) };
+}
+- (id)delegate {
+    env.objc.borrow::<CFReadStreamHostObject>(this).delegate.unwrap_or(nil)
+}
+- (bool)hasBytesAvailable {
+    false
+}
+- (())open {
+    let delegate = {
+        let host = env.objc.borrow_mut::<CFReadStreamHostObject>(this);
+        host.status = kCFStreamStatusOpen;
+        host.offset = 0;
+        host.delegate
+    };
+    deliver_stream_event(env, this, delegate, NS_STREAM_EVENT_OPEN_COMPLETED);
 }
 - (())close {
     env.objc.borrow_mut::<CFReadStreamHostObject>(this).status = kCFStreamStatusClosed;
@@ -336,8 +366,27 @@ pub const CLASSES: ClassExports = objc_classes! {
 - (CFStreamStatus)streamStatus {
     env.objc.borrow::<CFWriteStreamHostObject>(this).status
 }
+- (())setDelegate:(id)delegate {
+    let host = env.objc.borrow_mut::<CFWriteStreamHostObject>(this);
+    host.delegate = if delegate == nil { None } else { Some(delegate) };
+}
+- (id)delegate {
+    env.objc.borrow::<CFWriteStreamHostObject>(this).delegate.unwrap_or(nil)
+}
+- (bool)hasSpaceAvailable {
+    true
+}
+- (NSInteger)write:(ConstPtr<u8>)_buffer maxLength:(u32)length {
+    length as NSInteger
+}
 - (())open {
-    env.objc.borrow_mut::<CFWriteStreamHostObject>(this).status = kCFStreamStatusOpen;
+    let delegate = {
+        let host = env.objc.borrow_mut::<CFWriteStreamHostObject>(this);
+        host.status = kCFStreamStatusOpen;
+        host.delegate
+    };
+    deliver_stream_event(env, this, delegate, NS_STREAM_EVENT_OPEN_COMPLETED);
+    deliver_stream_event(env, this, delegate, NS_STREAM_EVENT_HAS_SPACE_AVAILABLE);
 }
 - (())close {
     env.objc.borrow_mut::<CFWriteStreamHostObject>(this).status = kCFStreamStatusClosed;
