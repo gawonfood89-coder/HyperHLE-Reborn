@@ -705,6 +705,22 @@ fn fclose(env: &mut Environment, file_ptr: MutPtr<FILE>) -> i32 {
         return EOF;
     }
 
+    // A FILE* that is no longer tracked and was already marked closed (see
+    // below) is a double fclose() by the guest. Real libc just reports an
+    // error for it. Do this check before the lazy instantiation below, which
+    // would otherwise make every stale pointer look like a live stream.
+    if !State::get_mut(env).file_streams.contains_key(&file_ptr) {
+        let FILE { fd } = env.mem.read(file_ptr);
+        if fd < 0 {
+            log!(
+                "Warning: fclose called on already closed stream {:?}",
+                file_ptr
+            );
+            set_errno(env, EBADF);
+            return EOF;
+        }
+    }
+
     // This is needed in order to force lazy instantiation
     // of stdin-like host object.
     _ = env
@@ -737,7 +753,14 @@ fn fclose(env: &mut Environment, file_ptr: MutPtr<FILE>) -> i32 {
     }
     crate::audio::music_bypass::unregister_music_file(file_ptr.to_bits());
 
-    env.mem.free(file_ptr.cast());
+    // Do not return the FILE struct to the guest heap. On real iPhone OS the
+    // FILE structs live in libc's own table, so a game that keeps using (or
+    // closes again) a FILE* after fclose() never touches memory that belongs
+    // to something else. If the block went back to the heap, it would be
+    // reused for other objects (e.g. NSStrings) and such a stale fclose()
+    // would then free or corrupt those live objects. Mark the struct as
+    // closed instead; the few bytes it costs per fopen are not reclaimed.
+    env.mem.write(file_ptr, FILE { fd: -1 });
 
     let close_result = match posix_io::close(env, fd) {
         0 => 0,
