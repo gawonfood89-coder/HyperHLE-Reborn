@@ -484,6 +484,10 @@ pub struct Options {
     /// each chunk it receives: `echo`, `hdr` or raw hex digits
     /// (`--capture-offline-tcp-reply=`). `None` means it stays silent.
     pub capture_tcp_reply: Option<String>,
+    /// Experiment: while network access is disabled, make TCP connections to the fake
+    /// offline address fail with ECONNREFUSED (like an unreachable server), instead of
+    /// connecting to the capture server. Mimics an offline launch. Opt-in.
+    pub refuse_offline_tcp: bool,
     /// Text of the `<item>` element in the offline fake reply to Gamevil's
     /// launcher-SDK "check data" request (`--fake-check-item=`). `None` keeps
     /// the built-in default. The matching `<jhs>` digest is computed from it.
@@ -652,6 +656,7 @@ impl Default for Options {
             assume_network_reachable: false,
             capture_offline_tcp: false,
             capture_tcp_reply: None,
+            refuse_offline_tcp: false,
             fake_check_item: None,
             trace_gl_errors: false,
             verbose_gles: false,
@@ -1033,6 +1038,8 @@ impl Options {
             self.capture_offline_tcp = true;
         } else if arg == "--no-capture-offline-tcp" {
             self.capture_offline_tcp = false;
+        } else if arg == "--refuse-offline-tcp" {
+            self.refuse_offline_tcp = true;
         } else if let Some(value) = arg.strip_prefix("--capture-offline-tcp-reply=") {
             self.capture_tcp_reply = if value.is_empty() {
                 None
