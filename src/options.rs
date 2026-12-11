@@ -488,6 +488,13 @@ pub struct Options {
     /// offline address fail with ECONNREFUSED (like an unreachable server), instead of
     /// connecting to the capture server. Mimics an offline launch. Opt-in.
     pub refuse_offline_tcp: bool,
+    /// errno returned by a refused offline TCP connect: 61 (ECONNREFUSED, default),
+    /// 51 (ENETUNREACH) or 60 (ETIMEDOUT). Chosen with `--refuse-offline-tcp=`.
+    pub refuse_offline_tcp_errno: i32,
+    /// Experiment: 16-bit values written into guest code right after the app is linked,
+    /// as `(address, halfword)` pairs. Address is the binary's own virtual address.
+    /// Set with `--patch-thumb=0xADDR:0xVALUE` (repeatable).
+    pub thumb_patches: Vec<(u32, u16)>,
     /// Text of the `<item>` element in the offline fake reply to Gamevil's
     /// launcher-SDK "check data" request (`--fake-check-item=`). `None` keeps
     /// the built-in default. The matching `<jhs>` digest is computed from it.
@@ -657,6 +664,8 @@ impl Default for Options {
             capture_offline_tcp: false,
             capture_tcp_reply: None,
             refuse_offline_tcp: false,
+            refuse_offline_tcp_errno: 61,
+            thumb_patches: Vec::new(),
             fake_check_item: None,
             trace_gl_errors: false,
             verbose_gles: false,
@@ -1038,8 +1047,22 @@ impl Options {
             self.capture_offline_tcp = true;
         } else if arg == "--no-capture-offline-tcp" {
             self.capture_offline_tcp = false;
+        } else if let Some(value) = arg.strip_prefix("--patch-thumb=") {
+            let parse = |s: &str| u32::from_str_radix(s.trim_start_matches("0x"), 16).ok();
+            if let Some((addr, val)) = value.split_once(':') {
+                if let (Some(addr), Some(val)) = (parse(addr), parse(val)) {
+                    self.thumb_patches.push((addr, val as u16));
+                }
+            }
         } else if arg == "--refuse-offline-tcp" {
             self.refuse_offline_tcp = true;
+        } else if let Some(value) = arg.strip_prefix("--refuse-offline-tcp=") {
+            self.refuse_offline_tcp = true;
+            self.refuse_offline_tcp_errno = match value {
+                "unreach" => 51, // ENETUNREACH
+                "timeout" => 60, // ETIMEDOUT
+                _ => 61,         // ECONNREFUSED
+            };
         } else if let Some(value) = arg.strip_prefix("--capture-offline-tcp-reply=") {
             self.capture_tcp_reply = if value.is_empty() {
                 None
