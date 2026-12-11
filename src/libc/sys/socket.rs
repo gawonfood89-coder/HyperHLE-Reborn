@@ -1091,6 +1091,17 @@ fn connect(
         socket_address
     );
     if !env.options.network_access {
+        if env.options.refuse_offline_tcp
+            && socket_address.ip() == std::net::IpAddr::V4(OFFLINE_FAKE_IP)
+        {
+            log!(
+                "connect({}, {:?}): --refuse-offline-tcp, failing with ECONNREFUSED",
+                socket,
+                address
+            );
+            set_errno(env, ECONNREFUSED);
+            return -1;
+        }
         if env.options.capture_offline_tcp
             && socket_address.ip() == std::net::IpAddr::V4(OFFLINE_FAKE_IP)
         {
