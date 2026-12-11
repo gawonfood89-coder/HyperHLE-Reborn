@@ -1103,7 +1103,8 @@ fn connect(
             return -1;
         }
         if env.options.capture_offline_tcp
-            && socket_address.ip() == std::net::IpAddr::V4(OFFLINE_FAKE_IP)
+            && (env.options.capture_offline_tcp_any
+                || socket_address.ip() == std::net::IpAddr::V4(OFFLINE_FAKE_IP))
         {
             if let Some(local) = capture_server_addr(env.options.capture_tcp_reply.clone()) {
                 match TcpStream::connect(local) {
