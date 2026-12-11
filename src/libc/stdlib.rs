@@ -330,9 +330,18 @@ fn reallocf(env: &mut Environment, ptr: MutVoidPtr, mut size: GuestUSize) -> Mut
 
 fn free(env: &mut Environment, ptr: MutVoidPtr) {
     if env.objc.get_host_object(ptr.cast()).is_some() {
+        let isa = crate::objc::ObjC::read_isa(ptr.cast(), &env.mem);
+        let class_name = if isa.is_null() {
+            "(nil isa)".to_string()
+        } else {
+            env.objc.get_class_name(isa).to_string()
+        };
+        let lr = env.cpu.regs()[crate::cpu::Cpu::LR];
         log!(
-            "App attempted to call free({:?}) on an object, calling dealloc_object() instead!",
-            ptr
+            "App attempted to call free({:?}) on an object (class {}, caller LR={:#x}), calling dealloc_object() instead!",
+            ptr,
+            class_name,
+            lr
         );
         env.objc.dealloc_object(ptr.cast(), &mut env.mem);
         return;

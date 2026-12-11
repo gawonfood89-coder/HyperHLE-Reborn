@@ -74,6 +74,24 @@ static SYSCTL_VALUES: [((i32, i32), &str, SysInfoType); 38] = [
     ((4,17), "net.route", SysInfoType::Bytes(b"")),
 ];
 
+/// One 32-bit iOS `struct kinfo_proc` (492 bytes) describing a single
+/// ordinary running process, as returned by `sysctl({CTL_KERN, KERN_PROC,
+/// KERN_PROC_ALL})`. Only the fields that callers commonly read are filled
+/// in: `p_stat` (SRUN), `p_pid` and `p_comm` (at offset 163). `p_flag` is 0,
+/// so P_TRACED is never set.
+const KERN_PROC_SINGLE_ENTRY: [u8; 492] = {
+    let mut e = [0u8; 492];
+    e[20] = 2; // p_stat = SRUN
+    e[24] = 1; // p_pid = 1 (little-endian)
+    let name = *b"touchHLE";
+    let mut i = 0;
+    while i < name.len() {
+        e[163 + i] = name[i];
+        i += 1;
+    }
+    e
+};
+
 static STRING_MAP: LazyLock<HashMap<&str, SysInfoType>> = LazyLock::new(|| {
     // Can't use from_iter because the closure erases the lifetime
     let mut hashmap = HashMap::new();
@@ -238,6 +256,24 @@ fn sysctl(
         return sysctl_generic(
             env,
             |_env| Some(("hw.machine_arch", SysInfoType::String(arch))),
+            oldp,
+            oldlenp,
+            newp,
+            newlen,
+        );
+    }
+
+    // kern.proc with a third component (CTL_KERN, KERN_PROC, KERN_PROC_xxx):
+    // the process list. Some old SDKs list the running processes and compare
+    // their names against a blacklist; if the call fails (or returns
+    // something that is not a list of `kinfo_proc`) they treat the missing
+    // list as "blacklisted process found". Return one ordinary process so
+    // such checks find nothing. The two-component form (1, 14) keeps using
+    // the table below.
+    if name0 == 1 && name1 == 14 && name_len >= 3 {
+        return sysctl_generic(
+            env,
+            |_env| Some(("kern.proc", SysInfoType::Bytes(&KERN_PROC_SINGLE_ENTRY))),
             oldp,
             oldlenp,
             newp,
