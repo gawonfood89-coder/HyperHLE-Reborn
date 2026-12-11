@@ -991,6 +991,12 @@ impl Environment {
             options.preserve_dyld_stubs,
         );
 
+        // Experiment: apply `--patch-thumb` halfword patches to the linked guest code.
+        for &(addr, val) in &options.thumb_patches {
+            mem.write(crate::mem::MutPtr::<u16>::from_bits(addr), val);
+            log!("--patch-thumb: wrote 0x{:04x} at 0x{:x}", val, addr);
+        }
+
         let cpu = cpu::Cpu::new(match options.direct_memory_access {
             true => Some(&mut mem),
             false => None,
