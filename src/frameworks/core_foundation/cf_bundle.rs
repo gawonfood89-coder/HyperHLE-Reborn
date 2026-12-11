@@ -429,6 +429,28 @@ fn CFBundleCopyResourceURL(
     let url: CFURLRef = msg![env; bundle URLForResource:resource_name
                                           withExtension:resource_type
                                            subdirectory:sub_dir_name];
+    {
+        // MCDIAG: temporary diagnostics for resource loading by old
+        // Gamevil/MC_knl-style runtimes.
+        let name_s = ns_string::to_rust_string(env, resource_name).into_owned();
+        let type_s = if resource_type == nil {
+            "(null)".to_string()
+        } else {
+            ns_string::to_rust_string(env, resource_type).into_owned()
+        };
+        let sub_s = if sub_dir_name == nil {
+            "(null)".to_string()
+        } else {
+            ns_string::to_rust_string(env, sub_dir_name).into_owned()
+        };
+        log!(
+            "MCDIAG CFBundleCopyResourceURL name={:?} type={} subdir={} -> {}",
+            name_s,
+            type_s,
+            sub_s,
+            if url == nil { "NIL" } else { "ok" }
+        );
+    }
     if url == nil {
         return nil;
     }

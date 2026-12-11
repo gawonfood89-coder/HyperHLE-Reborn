@@ -1289,6 +1289,12 @@ fn CFURLCreatePropertyFromResource(
         return nil;
     };
     let value = create_file_property(env, &path, property);
+    log!(
+        "MCDIAG CFURLCreatePropertyFromResource path={:?} property={:?} -> {}",
+        path,
+        property,
+        if value == nil { "NIL" } else { "ok" }
+    );
     if value == nil {
         write_error_code(env, error_code, kCFURLResourceNotFoundError);
     } else {

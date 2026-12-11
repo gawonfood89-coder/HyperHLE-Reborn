@@ -505,9 +505,14 @@ fn CFReadStreamCreateWithFile(
     CFRelease(env, path_string);
 
     let Ok(data) = env.fs.read(GuestPath::new(&path)) else {
-        log_dbg!("CFReadStreamCreateWithFile: unable to read {:?}", path);
+        log!("MCDIAG CFReadStreamCreateWithFile: unable to read {:?}", path);
         return nil;
     };
+    log!(
+        "MCDIAG CFReadStreamCreateWithFile: {:?} -> {} bytes",
+        path,
+        data.len()
+    );
 
     let stream = alloc_read_stream(env);
     env.objc.borrow_mut::<CFReadStreamHostObject>(stream).data = data;
