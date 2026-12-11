@@ -1451,6 +1451,13 @@ fn printf(env: &mut Environment, format: ConstPtr<u8>, args: DotDotDot) -> i32 {
         env.mem.cstr_at_utf8(format)
     );
     let res = printf_inner::<false, _>(env, |mem, idx| mem.read(format + idx), args.start());
+    // Diagnostic: show the text the app prints for its CGsNet receive logs (nResult / nDataSize).
+    if env.mem.cstr_at_utf8(format).map_or(false, |f| f.contains("CGsNet")) {
+        log!(
+            "guest printf (CGsNet): {}",
+            String::from_utf8_lossy(&res).trim_end()
+        );
+    }
     // Real libc returns a negative value when writing to stdout fails
     // (e.g. a closed pipe); mirror that instead of ignoring the error.
     if std::io::stdout().write_all(&res).is_err() {
