@@ -480,6 +480,11 @@ pub struct Options {
     /// local capture server that logs what the app sends (and never answers),
     /// instead of failing with ENETUNREACH. Opt-in.
     pub capture_offline_tcp: bool,
+    /// With `--capture-offline-tcp`, also capture TCP connections to any
+    /// other address (apps that connect to a literal IP instead of a host
+    /// name never get the fake offline address). Opt-in
+    /// (`--capture-offline-tcp-any`).
+    pub capture_offline_tcp_any: bool,
     /// What the `--capture-offline-tcp` server sends back to the app after
     /// each chunk it receives: `echo`, `hdr` or raw hex digits
     /// (`--capture-offline-tcp-reply=`). `None` means it stays silent.
@@ -662,6 +667,7 @@ impl Default for Options {
             ignore_main_runloop_stop: false,
             assume_network_reachable: false,
             capture_offline_tcp: false,
+            capture_offline_tcp_any: false,
             capture_tcp_reply: None,
             refuse_offline_tcp: false,
             refuse_offline_tcp_errno: 61,
@@ -1047,6 +1053,11 @@ impl Options {
             self.capture_offline_tcp = true;
         } else if arg == "--no-capture-offline-tcp" {
             self.capture_offline_tcp = false;
+        } else if arg == "--capture-offline-tcp-any" {
+            self.capture_offline_tcp = true;
+            self.capture_offline_tcp_any = true;
+        } else if arg == "--no-capture-offline-tcp-any" {
+            self.capture_offline_tcp_any = false;
         } else if let Some(value) = arg.strip_prefix("--patch-thumb=") {
             let parse = |s: &str| u32::from_str_radix(s.trim_start_matches("0x"), 16).ok();
             if let Some((addr, val)) = value.split_once(':') {
