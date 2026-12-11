@@ -277,6 +277,13 @@ pub fn recomposite_if_necessary(env: &mut Environment, force: bool) -> Option<In
         }
     }
     if !has_visible_window {
+        if let Some(n) = diag_tick(&DIAG_NOWIN) {
+            log!(
+                "COMPOSE-DIAG #{}: no visible UIWindow (windows={}), skipping composition",
+                n,
+                window_count
+            );
+        }
         log_dbg!("No visible windows, skipping composition");
         return None;
     }
@@ -363,6 +370,30 @@ pub fn recomposite_if_necessary(env: &mut Environment, force: bool) -> Option<In
             layer
         })
         .collect();
+
+    if let Some(n) = diag_tick(&DIAG_COMPOSE) {
+        let all_windows = env.framework_state.uikit.ui_view.ui_window.windows.clone();
+        log!(
+            "COMPOSE-DIAG #{}: force={} windows={} fullscreen_eagl={:?}",
+            n,
+            force,
+            all_windows.len(),
+            fullscreen_eagl_layer
+        );
+        for (i, &window) in all_windows.iter().enumerate() {
+            let hidden: bool = msg![env; window isHidden];
+            log!(
+                "COMPOSE-DIAG window[{}] {:?} hidden={} layer={:?}",
+                i,
+                window,
+                hidden,
+                window_layers.get(i)
+            );
+        }
+        for layer in window_layers.clone() {
+            diag_dump_layer(env, layer, 0);
+        }
+    }
 
     let screen_bounds: CGRect = {
         let screen: id = msg_class![env; UIScreen mainScreen];
@@ -1420,4 +1451,73 @@ unsafe fn upload_rgba8_pixels(
         gles11::CLAMP_TO_EDGE as _,
     );
     dimensions
+}
+
+
+// ---------------------------------------------------------------------------
+// COMPOSE-DIAG: temporary diagnostics for "UIKit views never show up" bugs.
+// Logs the layer tree the compositor is about to draw for the first few
+// frames and then every 300th composite. Safe to delete.
+// ---------------------------------------------------------------------------
+static DIAG_COMPOSE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static DIAG_NOWIN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn diag_tick(counter: &std::sync::atomic::AtomicU32) -> Option<u32> {
+    let n = counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if n < 4 || n % 300 == 0 {
+        Some(n)
+    } else {
+        None
+    }
+}
+
+fn diag_dump_layer(env: &mut Environment, layer: id, depth: usize) {
+    if depth > 10 {
+        return;
+    }
+    let (hidden, opacity, bx, by, bw, bh, px, py, has_contents, has_ctx, pixels, has_bg, name, sublayers, tex, up_to_date) = {
+        let h = env.objc.borrow::<CALayerHostObject>(layer);
+        (
+            h.hidden,
+            h.opacity,
+            h.bounds.origin.x,
+            h.bounds.origin.y,
+            h.bounds.size.width,
+            h.bounds.size.height,
+            h.position.x,
+            h.position.y,
+            h.contents != nil,
+            h.cg_context.is_some(),
+            h.presented_pixels.as_ref().map(|(_, w, hh)| (*w, *hh)),
+            h.background_color.is_some(),
+            h.name.clone(),
+            h.sublayers.clone(),
+            h.gles_texture_size,
+            h.gles_texture_is_up_to_date,
+        )
+    };
+    log!(
+        "COMPOSE-DIAG {}layer {:?} hidden={} opacity={} bounds=({},{} {}x{}) pos=({},{}) contents={} cg_ctx={} eagl_pixels={:?} bg={} tex={:?} tex_ok={} name={:?} subs={}",
+        "  ".repeat(depth),
+        layer,
+        hidden,
+        opacity,
+        bx,
+        by,
+        bw,
+        bh,
+        px,
+        py,
+        has_contents,
+        has_ctx,
+        pixels,
+        has_bg,
+        tex,
+        up_to_date,
+        name,
+        sublayers.len()
+    );
+    for child in sublayers {
+        diag_dump_layer(env, child, depth + 1);
+    }
 }
