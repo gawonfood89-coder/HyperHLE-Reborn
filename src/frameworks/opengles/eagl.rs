@@ -1413,7 +1413,9 @@ pub const CLASSES: ClassExports = objc_classes! {
         use std::sync::atomic::{AtomicU64, Ordering};
         static FRAME_COUNTER: AtomicU64 = AtomicU64::new(0);
         let n = FRAME_COUNTER.fetch_add(1, Ordering::Relaxed) + 1;
-        if matches!(n, 10 | 60 | 300 | 1800 | 3600 | 7200 | 18000 | 36000) {
+        // Log a heartbeat every 30 presented frames (first 3000), so a stall shows up
+        // as the last logged frame number instead of a long silence.
+        if (n % 30 == 0 && n <= 3000) || matches!(n, 10 | 60 | 300 | 1800 | 3600 | 7200 | 18000 | 36000) {
             log!(
                 "[EAGLContext presentRenderbuffer:] frame {} reached (render loop is alive)",
                 n
