@@ -53,6 +53,13 @@ pub fn handle_players(env: &mut crate::Environment) {
     crate::frameworks::avfoundation::handle_players(env);
 }
 
+/// Whether a fullscreen movie is currently holding the display in landscape
+/// (`--force-landscape-movies`); `-[UIApplication setStatusBarOrientation:]`
+/// consults this so the app cannot turn the display back to portrait.
+pub(crate) fn movie_orientation_locked(env: &mut crate::Environment) -> bool {
+    movie_player::movie_orientation_locked(env)
+}
+
 pub fn has_active_video(env: &mut crate::Environment) -> bool {
     movie_player::has_active_video(env) || crate::frameworks::avfoundation::has_active_video(env)
 }
