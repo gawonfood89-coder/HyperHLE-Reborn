@@ -244,6 +244,15 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())setStatusBarOrientation:(UIInterfaceOrientation)orientation {
+    // `--force-landscape-movies`: a landscape movie holds the display in
+    // landscape until it ends.
+    if crate::frameworks::media_player::movie_orientation_locked(env) {
+        log!(
+            "setStatusBarOrientation:{} ignored while a fullscreen movie is playing",
+            orientation
+        );
+        return;
+    }
     // `--ignore-status-bar-orientation`: keep the current device orientation
     // and drop the game's request (e.g. Zenonia 3 asks for portrait after a menu).
     if env.options.ignore_status_bar_orientation
