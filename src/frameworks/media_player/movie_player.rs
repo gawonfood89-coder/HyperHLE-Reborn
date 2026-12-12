@@ -41,10 +41,13 @@
 
 use super::movie_video::{MovieVideo, MovieVideoInfo};
 use crate::dyld::{ConstantExports, HostConstant};
-use crate::frameworks::core_graphics::{CGPoint, CGRect, CGSize};
+use crate::frameworks::core_graphics::{
+    CGAffineTransform, CGAffineTransformIdentity, CGPoint, CGRect, CGSize,
+};
 use crate::frameworks::foundation::{ns_string, ns_url, NSInteger, NSUInteger};
 use crate::frameworks::uikit::ui_device::UIDeviceOrientation;
 use crate::mem::MutPtr;
+use crate::window::DeviceOrientation;
 use crate::objc::{
     id, msg, msg_class, msg_super, nil, objc_classes, release, retain, ClassExports, HostObject,
     NSZonePtr,
@@ -133,6 +136,12 @@ pub struct State {
     /// `UIViewController`'s host object is shared with every subclass, so the
     /// link lives here rather than in a host-object field.
     view_controller_players: HashMap<id, id>,
+    /// `--force-landscape-movies`: the display is being held in landscape for
+    /// a fullscreen movie until this deadline (or until the movie is
+    /// dismissed, whichever comes first).
+    orientation_lock_until: Option<Instant>,
+    /// The orientation to restore when the movie ends, if it was changed.
+    orientation_restore: Option<DeviceOrientation>,
 }
 impl State {
     fn get(env: &mut Environment) -> &mut Self {
@@ -632,6 +641,84 @@ fn present_unparented_movie_view(env: &mut Environment, player: id, view: id) {
         "MPMoviePlayerController {:?}: presenting unparented movie view fullscreen",
         player
     );
+    if env.options.force_landscape_movies {
+        enter_landscape_for_movie(env, player, view, bounds);
+    }
+}
+
+/// Whether `--force-landscape-movies` is currently holding the display in
+/// landscape for a fullscreen movie. See [super::movie_orientation_locked].
+pub(super) fn movie_orientation_locked(env: &mut Environment) -> bool {
+    match State::get(env).orientation_lock_until {
+        Some(until) => Instant::now() < until,
+        None => false,
+    }
+}
+
+/// `--force-landscape-movies`: show a landscape movie upright. Switches the
+/// display to landscape if it is not already, rotates the movie view to match
+/// (the same transform UIKit's autorotation uses) and blocks the app's own
+/// status-bar orientation changes until [leave_landscape_for_movie].
+fn enter_landscape_for_movie(env: &mut Environment, player: id, view: id, window_bounds: CGRect) {
+    let (wide, duration) = {
+        let host = env.objc.borrow::<MPMoviePlayerControllerHostObject>(player);
+        (
+            host.video_info
+                .as_ref()
+                .map_or(true, |info| info.width >= info.height),
+            if host.duration_known && host.duration > 0.0 {
+                host.duration
+            } else {
+                120.0
+            },
+        )
+    };
+    if !wide {
+        return;
+    }
+    let Some(current) = env.window.as_ref().map(|window| window.current_rotation()) else {
+        return;
+    };
+    let target = match current {
+        DeviceOrientation::LandscapeLeft | DeviceOrientation::LandscapeRight => current,
+        _ => match env.options.initial_orientation {
+            DeviceOrientation::LandscapeLeft => DeviceOrientation::LandscapeLeft,
+            _ => DeviceOrientation::LandscapeRight,
+        },
+    };
+    if target != current {
+        State::get(env).orientation_restore = Some(current);
+        env.on_parent_stack_in_coroutine(move |window, _| window.rotate_device(target));
+    }
+    State::get(env).orientation_lock_until =
+        Some(Instant::now() + Duration::from_secs_f64(duration + 3.0));
+    let transform = if target == DeviceOrientation::LandscapeLeft {
+        CGAffineTransform::make_rotation(-std::f32::consts::FRAC_PI_2)
+    } else {
+        CGAffineTransform::make_rotation(std::f32::consts::FRAC_PI_2)
+    };
+    () = msg![env; view setTransform:transform];
+    () = msg![env; view setFrame:window_bounds];
+    log!(
+        "MPMoviePlayerController {:?}: showing the movie in {:?} (was {:?})",
+        player,
+        target,
+        current
+    );
+}
+
+/// Undo [enter_landscape_for_movie].
+fn leave_landscape_for_movie(env: &mut Environment, view: id) {
+    let was_locked = State::get(env).orientation_lock_until.take().is_some();
+    if !was_locked {
+        return;
+    }
+    if view != nil {
+        () = msg![env; view setTransform:CGAffineTransformIdentity];
+    }
+    if let Some(previous) = State::get(env).orientation_restore.take() {
+        env.on_parent_stack_in_coroutine(move |window, _| window.rotate_device(previous));
+    }
 }
 
 fn dismiss_unparented_movie_view(env: &mut Environment, player: id) {
@@ -647,6 +734,7 @@ fn dismiss_unparented_movie_view(env: &mut Environment, player: id) {
     if controller == nil {
         return;
     }
+    leave_landscape_for_movie(env, view);
 
     let presenter: id = msg![env; controller presentingViewController];
     let presented: id = if presenter != nil {
