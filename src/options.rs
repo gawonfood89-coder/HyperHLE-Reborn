@@ -426,6 +426,12 @@ pub struct Options {
     /// call it for a portrait screen after a menu and the emulator then turns
     /// the whole display to portrait.
     pub ignore_status_bar_orientation: bool,
+    /// Keep the display in landscape while a landscape movie is shown
+    /// fullscreen by the legacy (unparented) `MPMoviePlayerController` path,
+    /// and ignore the app's own status-bar orientation changes meanwhile
+    /// (`--force-landscape-movies`). The previous orientation is restored when
+    /// the movie ends.
+    pub force_landscape_movies: bool,
     /// Force EAGL `initWithAPI:` to create an OpenGL ES 1.1 (fixed-function)
     /// context even when the app requested an OpenGL ES 2.0/3.x context.
     ///
@@ -651,6 +657,7 @@ impl Default for Options {
             rotation_fix: false,
             manual_ui_rotation: false,
             ignore_status_bar_orientation: false,
+            force_landscape_movies: false,
             force_gles1_context: std::env::var("TOUCHHLE_FORCE_GLES1_CONTEXT")
                 .map(|value| {
                     let value = value.trim();
@@ -995,6 +1002,10 @@ impl Options {
             self.ignore_status_bar_orientation = true;
         } else if arg == "--no-ignore-status-bar-orientation" {
             self.ignore_status_bar_orientation = false;
+        } else if arg == "--force-landscape-movies" {
+            self.force_landscape_movies = true;
+        } else if arg == "--no-force-landscape-movies" {
+            self.force_landscape_movies = false;
         } else if arg == "--manual-ui-rotation" {
             self.manual_ui_rotation = true;
         } else if arg == "--no-manual-ui-rotation" {
