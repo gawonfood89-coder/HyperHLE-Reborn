@@ -837,6 +837,21 @@ const OFFLINE_FAKE_IP: Ipv4Addr = Ipv4Addr::new(10, 255, 255, 1);
 /// Build the answer the capture server gives to `request`, for the mode set
 /// with `--capture-offline-tcp-reply=` (see that option's help text).
 fn capture_reply(mode: &str, request: &[u8]) -> Option<Vec<u8>> {
+    if let Some(total) = mode.strip_prefix("next:") {
+        // `next:<n>`: an n-byte packet in the framing used by some old games
+        // (u16 little-endian total length, u16 little-endian command), whose
+        // command is the request's command plus one and whose remaining
+        // bytes are zero.
+        let total: usize = total.parse().ok()?;
+        if request.len() < 4 || !(4..=0xFFFF).contains(&total) {
+            return None;
+        }
+        let command = u16::from_le_bytes([request[2], request[3]]).wrapping_add(1);
+        let mut packet = vec![0u8; total];
+        packet[0..2].copy_from_slice(&(total as u16).to_le_bytes());
+        packet[2..4].copy_from_slice(&command.to_le_bytes());
+        return Some(packet);
+    }
     match mode {
         "echo" => Some(request.to_vec()),
         "hdr" => {
