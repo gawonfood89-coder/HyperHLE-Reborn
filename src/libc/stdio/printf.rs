@@ -1203,16 +1203,23 @@ fn __snprintf_chk(
     vsnprintf(env, s, effective_maxlen, format, args.start())
 }
 
+/// `int __vsprintf_chk(char *s, int flag, size_t slen, const char *format,
+///                     va_list ap)`
+///
+/// NOTE: this takes FIVE arguments (no separate `maxlen`, unlike
+/// `__vsnprintf_chk`). It used to be declared with the 6-argument
+/// `__vsnprintf_chk` signature, which made `maxlen` = `flag` (usually 0) and
+/// shifted `format`/`ap` onto the wrong registers/stack slots, so every
+/// `vsprintf`-style call from FORTIFY_SOURCE builds produced an empty string.
 fn __vsprintf_chk(
     env: &mut Environment,
     s: MutPtr<u8>,
-    maxlen: GuestUSize,
     _flag: i32,
-    _os: GuestUSize,
+    _slen: GuestUSize,
     format: ConstPtr<u8>,
     ap: VaList,
 ) -> i32 {
-    vsnprintf(env, s, maxlen, format, ap)
+    vsprintf(env, s, format, ap)
 }
 
 fn vsprintf(env: &mut Environment, dest: MutPtr<u8>, format: ConstPtr<u8>, arg: VaList) -> i32 {
@@ -2472,7 +2479,7 @@ pub const FUNCTIONS: FunctionExports = &[
     export_c_func!(__vsnprintf_chk(_, _, _, _, _, _)),
     export_c_func!(__snprintf_chk(_, _, _, _, _, _)),
     export_c_func!(vsprintf(_, _, _)),
-    export_c_func!(__vsprintf_chk(_, _, _, _, _, _)),
+    export_c_func!(__vsprintf_chk(_, _, _, _, _)),
     export_c_func!(__sprintf_chk(_, _, _, _, _)),
     export_c_func!(sprintf(_, _, _)),
     export_c_func!(sprintf_l(_, _, _, _)),
