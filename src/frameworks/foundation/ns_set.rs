@@ -807,7 +807,77 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 @end
 
+// NSCountedSet: a mutable set that also tracks how many times each object was
+// added. Built on _touchHLE_NSMutableSet (so it inherits alloc, enumeration,
+// -count and -allObjects, which report distinct members, as on iOS). The
+// per-member counter is stored as an NSNumber in the dictionary value slot;
+// members added through the init* methods keep the NSNull value and count as 1.
+@implementation NSCountedSet: _touchHLE_NSMutableSet
+
+- (NSUInteger)countForObject:(id)object {
+    if object == nil {
+        return 0;
+    }
+    let host_obj: SetHostObject = std::mem::take(env.objc.borrow_mut(this));
+    let value = host_obj.dict.lookup(env, object);
+    *env.objc.borrow_mut(this) = host_obj;
+    counted_set_value_to_count(env, value)
+}
+
+- (())addObject:(id)object {
+    if object == nil {
+        return;
+    }
+    let mut host_obj: SetHostObject = std::mem::take(env.objc.borrow_mut(this));
+    let existing = host_obj.dict.lookup(env, object);
+    let old_count = counted_set_value_to_count(env, existing);
+    let number: id = msg_class![env; NSNumber numberWithInt:((old_count + 1) as i32)];
+    host_obj.dict.insert(env, object, number, /* copy_key: */ false);
+    if existing != nil {
+        // `insert` retains the key even when it was already present.
+        release(env, object);
+    }
+    *env.objc.borrow_mut(this) = host_obj;
+}
+
+- (())removeObject:(id)object {
+    if object == nil {
+        return;
+    }
+    let mut host_obj: SetHostObject = std::mem::take(env.objc.borrow_mut(this));
+    let existing = host_obj.dict.lookup(env, object);
+    let old_count = counted_set_value_to_count(env, existing);
+    if old_count > 1 {
+        let number: id = msg_class![env; NSNumber numberWithInt:((old_count - 1) as i32)];
+        host_obj.dict.insert(env, object, number, /* copy_key: */ false);
+        release(env, object);
+    } else if old_count == 1 {
+        host_obj.dict.remove(env, object);
+    }
+    *env.objc.borrow_mut(this) = host_obj;
+}
+
+@end
+
 };
+
+/// Counter stored for a member of an `NSCountedSet`: nil means "not a member",
+/// `NSNull` (set by the plain init* paths) means 1, otherwise an NSNumber.
+fn counted_set_value_to_count(env: &mut Environment, value: id) -> NSUInteger {
+    if value == nil {
+        return 0;
+    }
+    let null: id = msg_class![env; NSNull null];
+    if value == null {
+        return 1;
+    }
+    let n: i32 = msg![env; value intValue];
+    if n < 0 {
+        0
+    } else {
+        n as NSUInteger
+    }
+}
 
 /// Helper method shared between `initWithObjects:` of `_touchHLE_NSSet` and
 /// `_touchHLE_NSMutableSet`
