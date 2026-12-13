@@ -624,6 +624,22 @@ pub fn open_direct(env: &mut Environment, path: ConstPtr<u8>, flags: i32) -> Fil
     }
     .unwrap_or_else(|| path_string.clone());
 
+    // TEMP DIAGNOSTIC: log which paths the guest opens (first 600 calls).
+    {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static OPEN_DIAG_N: AtomicUsize = AtomicUsize::new(0);
+        if OPEN_DIAG_N.fetch_add(1, Ordering::Relaxed) < 600 {
+            let exists = env.fs.exists(GuestPath::new(&actual_path_string));
+            log!(
+                "OPEN-DIAG open({:?}, flags={:#x}) resolved={:?} exists={}",
+                path_string,
+                flags,
+                actual_path_string,
+                exists
+            );
+        }
+    }
+
     // ИСПРАВЛЕНИЕ 2: корректная реализация O_EXCL.
     // O_CREAT|O_EXCL означает «создать файл, но вернуть ошибку, если он уже
     // есть».
