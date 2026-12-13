@@ -35,6 +35,9 @@ pub type CFStringEncoding = u32;
 pub const kCFStringEncodingMacRoman: CFStringEncoding = 0;
 pub const kCFStringEncodingNextStepLatin: CFStringEncoding = 0x0B01;
 pub const kCFStringEncodingDOSKorean: CFStringEncoding = 0x0422;
+// EUC-KR (e.g. DNF Swordman decodes its Korean text with this). encoding_rs's
+// EUC_KR is the WHATWG one, i.e. CP949, so it can share the DOSKorean path.
+pub const kCFStringEncodingEUC_KR: CFStringEncoding = 0x0940;
 pub const kCFStringEncodingASCII: CFStringEncoding = 0x600;
 pub const kCFStringEncodingUTF8: CFStringEncoding = 0x8000100;
 pub const kCFStringEncodingUnicode: CFStringEncoding = 0x100;
@@ -133,7 +136,7 @@ pub fn CFStringConvertEncodingToNSStringEncoding(
         kCFStringEncodingUTF16LE => ns_string::NSUTF16LittleEndianStringEncoding,
         kCFStringEncodingISOLatin1 => ns_string::NSISOLatin1StringEncoding,
         kCFStringEncodingNextStepLatin => ns_string::NSNextStepLatinStringEncoding,
-        kCFStringEncodingDOSKorean => ns_string::NSDOSKoreanStringEncoding,
+        kCFStringEncodingDOSKorean | kCFStringEncodingEUC_KR => ns_string::NSDOSKoreanStringEncoding,
         kCFStringEncodingWindowsLatin1 => ns_string::NSWindowsCP1252StringEncoding,
         kCFStringEncodingUTF32 => ns_string::NSUTF32StringEncoding,
         kCFStringEncodingUTF32BE => ns_string::NSUTF32BigEndianStringEncoding,
@@ -193,6 +196,7 @@ fn CFStringIsEncodingAvailable(_env: &mut Environment, encoding: CFStringEncodin
             | kCFStringEncodingUTF32LE
             | kCFStringEncodingNextStepLatin
             | kCFStringEncodingDOSKorean
+            | kCFStringEncodingEUC_KR
     )
 }
 
