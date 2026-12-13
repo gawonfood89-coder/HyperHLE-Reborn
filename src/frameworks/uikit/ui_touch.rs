@@ -870,6 +870,34 @@ fn touchhle_is_empty_overlay(env: &mut Environment, view: id) -> bool {
     if count != 0 {
         return false;
     }
+    // An empty view whose view controller handles touches itself (it overrides
+    // touchesBegan:withEvent: and friends) is not a dummy overlay: on a real
+    // device the touch reaches that controller through the responder chain,
+    // and it is where the app reads its input. Some games (e.g. Gamevil's
+    // FullTouchController, whose nib is missing so its view is an empty
+    // full-screen UIView) do all their input handling this way while the
+    // EAGLView underneath ignores touches.
+    let responder: id = msg![env; view nextResponder];
+    if responder != nil && responder != view {
+        let responder_class: crate::objc::Class = msg![env; responder class];
+        let vc_class = env.objc.get_known_class("UIViewController", &mut env.mem);
+        if env.objc.class_is_subclass_of(responder_class, vc_class) {
+            for name in [
+                "touchesBegan:withEvent:",
+                "touchesMoved:withEvent:",
+                "touchesEnded:withEvent:",
+            ] {
+                if let Some(sel) = env.objc.lookup_selector(name) {
+                    if env
+                        .objc
+                        .class_overrides_method_of_superclass(responder_class, sel, vc_class)
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
     let recognizers: id = msg![env; view gestureRecognizers];
     if recognizers != nil {
         let rec_count: NSUInteger = msg![env; recognizers count];
