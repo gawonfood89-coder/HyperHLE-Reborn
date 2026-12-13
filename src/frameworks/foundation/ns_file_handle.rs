@@ -146,7 +146,8 @@ pub const CLASSES: ClassExports = objc_classes! {
 @implementation NSFileHandle: NSObject
 
 + (id)fileHandleForReadingAtPath:(id)path { // NSString*
-    log_dbg!("fileHandleForReadingAtPath {}", ns_string::to_rust_string(env, path));
+    // TEMP DIAGNOSTIC (unconditional): which path does the app open?
+    log!("OPEN-DIAG fileHandleForReadingAtPath {:?}", ns_string::to_rust_string(env, path));
     let path_str: ConstPtr<u8> = msg![env; path UTF8String];
     match posix_io::open_direct(env, path_str, posix_io::O_RDONLY) {
         -1 => nil,
