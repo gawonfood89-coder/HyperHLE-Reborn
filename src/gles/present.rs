@@ -11,12 +11,16 @@ use super::GLES;
 use crate::matrix::Matrix;
 use std::time::{Duration, Instant};
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 
 /// Set from `--mirror-mode`. When true, the final picture is flipped left-to-right.
 pub static MIRROR_DISPLAY_X: AtomicBool = AtomicBool::new(false);
 /// Set from `--rotate-180`. When true, the final picture is turned 180 degrees.
 pub static ROTATE_DISPLAY_180: AtomicBool = AtomicBool::new(false);
+/// Set from `--present-rotate=N` (0, 90, 180 or 270), or -1 when unset. Touch
+/// input uses the same rotation as the presented picture, so touches stay
+/// aligned with what is on screen.
+pub static PRESENT_ROTATE_OVERRIDE: AtomicI32 = AtomicI32::new(-1);
 
 pub struct FpsCounter {
     time: Instant,
