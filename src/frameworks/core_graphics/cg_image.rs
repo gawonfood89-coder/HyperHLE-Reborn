@@ -312,8 +312,19 @@ fn CGImageCreateWithPNGDataProvider(
     assert!(decode.is_null());
 
     let bytes = cg_data_provider::borrow_bytes(env, source);
-    let Ok(image) = Image::from_bytes(bytes) else {
-        return nil;
+    let image = match Image::from_bytes(bytes) {
+        Ok(image) => image,
+        Err(err) => {
+            // IMGDIAG: temporary diagnostics for images that fail to decode.
+            let head: Vec<String> = bytes.iter().take(16).map(|b| format!("{:02x}", b)).collect();
+            log!(
+                "IMGDIAG CGImageCreateWithPNGDataProvider: decode failed ({} bytes, first bytes: {}): {}",
+                bytes.len(),
+                head.join(" "),
+                err
+            );
+            return nil;
+        }
     };
 
     from_image(env, image)
@@ -332,8 +343,19 @@ fn CGImageCreateWithJPEGDataProvider(
     assert!(decode.is_null());
 
     let bytes = cg_data_provider::borrow_bytes(env, source);
-    let Ok(image) = Image::from_bytes(bytes) else {
-        return nil;
+    let image = match Image::from_bytes(bytes) {
+        Ok(image) => image,
+        Err(err) => {
+            // IMGDIAG: temporary diagnostics for images that fail to decode.
+            let head: Vec<String> = bytes.iter().take(16).map(|b| format!("{:02x}", b)).collect();
+            log!(
+                "IMGDIAG CGImageCreateWithJPEGDataProvider: decode failed ({} bytes, first bytes: {}): {}",
+                bytes.len(),
+                head.join(" "),
+                err
+            );
+            return nil;
+        }
     };
 
     from_image(env, image)
