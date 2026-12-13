@@ -1326,19 +1326,29 @@ fn CFURLCreateDataAndPropertiesFromResource(
     error_code: MutPtr<SInt32>,
 ) -> bool {
     let Some(path) = resource_path(env, url) else {
+        // TEMP DIAGNOSTIC
+        log!("OPEN-DIAG CFURLCreateData: resource_path() failed for url {:?}", url);
         write_error_code(env, error_code, kCFURLUnknownError);
         return false;
     };
 
     if !data.is_null() {
         let Ok(bytes) = env.fs.read(&path) else {
-            log_dbg!(
-                "CFURLCreateDataAndPropertiesFromResource: couldn't read {:?}",
+            // TEMP DIAGNOSTIC (was log_dbg!)
+            log!(
+                "OPEN-DIAG CFURLCreateData: couldn't read {:?}",
                 path
             );
             write_error_code(env, error_code, kCFURLResourceNotFoundError);
             return false;
         };
+        {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            static CFURL_DIAG_N: AtomicUsize = AtomicUsize::new(0);
+            if CFURL_DIAG_N.fetch_add(1, Ordering::Relaxed) < 400 {
+                log!("OPEN-DIAG CFURLCreateData: read {:?} ({} bytes)", path, bytes.len());
+            }
+        }
         let length: CFIndex = bytes.len() as CFIndex;
         let bytes_ptr = env.mem.alloc(bytes.len().max(1) as GuestUSize);
         env.mem
