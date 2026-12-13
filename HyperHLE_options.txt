@@ -42,3 +42,5 @@ com.gamevil.zenonia5free: --landscape-left --ignore-status-bar-orientation --pre
 com.nhncorp.SKANIMAK: --landscape-left --ignore-status-bar-orientation --present-mode=readback --no-network-access
 com.gamevil.doz.free: --landscape-left --assume-network-reachable
 com.gamevil.illusia: --landscape-left --ignore-status-bar-orientation --present-mode=readback
+com.gameloft.AssassinsCreed: --force-landscape-movies
+
