@@ -635,6 +635,24 @@ fn CGImageCreate(
     if provider.is_null() || width == 0 || height == 0 {
         return nil;
     }
+    // Like the real CoreGraphics, return NULL for impossible pixel formats
+    // instead of dividing by zero below (some games pass uninitialized
+    // parameters when they failed to load the image data beforehand).
+    if bits_per_component == 0
+        || bits_per_pixel == 0
+        || bits_per_pixel < bits_per_component
+        || bytes_per_row == 0
+    {
+        log!(
+            "CGImageCreate: invalid parameters ({}x{} bpc={} bpp={} bpr={}), returning NULL",
+            width,
+            height,
+            bits_per_component,
+            bits_per_pixel,
+            bytes_per_row
+        );
+        return nil;
+    }
 
     let src = cg_data_provider::borrow_bytes(env, provider);
 
