@@ -42,8 +42,63 @@ enum PixelStore {
 
 const PNG_MAGIC_NUMBER: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
 
+/// Some apps ship PNG data whose end has been cut off: the final chunk (and
+/// its CRC) is incomplete and there is no IEND chunk. Apple's decoder reads
+/// such data without complaint, but stb_image needs complete chunks.
+///
+/// Returns a completed copy (the final chunk zero-padded to its declared
+/// length, a dummy CRC, and an IEND chunk), or `None` if the data is not a
+/// PNG or already ends with a proper IEND chunk.
+fn repair_truncated_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    const IEND_CHUNK: [u8; 12] = [0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82];
+    if !bytes.starts_with(&PNG_MAGIC_NUMBER) {
+        return None;
+    }
+    let mut out = bytes[..PNG_MAGIC_NUMBER.len()].to_vec();
+    let mut pos = PNG_MAGIC_NUMBER.len();
+    while pos + 8 <= bytes.len() {
+        let chunk_len = u32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
+        let chunk_type = &bytes[pos + 4..pos + 8];
+        let Some(end) = pos.checked_add(12).and_then(|p| p.checked_add(chunk_len)) else {
+            return None;
+        };
+        if end <= bytes.len() {
+            out.extend_from_slice(&bytes[pos..end]);
+            pos = end;
+            if chunk_type == b"IEND" {
+                return None;
+            }
+            continue;
+        }
+        // The last chunk is cut off: keep what is there and pad the rest.
+        out.extend_from_slice(&bytes[pos..pos + 8]);
+        let available = &bytes[pos + 8..];
+        let have = available.len().min(chunk_len);
+        out.extend_from_slice(&available[..have]);
+        out.resize(out.len() + (chunk_len - have), 0);
+        out.extend_from_slice(&[0; 4]); // CRC (stb_image does not check it)
+        break;
+    }
+    out.extend_from_slice(&IEND_CHUNK);
+    Some(out)
+}
+
 impl Image {
     pub fn from_bytes(bytes: &[u8]) -> Result<Image, String> {
+        match Self::from_bytes_exact(bytes) {
+            Ok(image) => Ok(image),
+            Err(err) => {
+                if let Some(repaired) = repair_truncated_png(bytes) {
+                    if let Ok(image) = Self::from_bytes_exact(&repaired) {
+                        return Ok(image);
+                    }
+                }
+                Err(err)
+            }
+        }
+    }
+
+    fn from_bytes_exact(bytes: &[u8]) -> Result<Image, String> {
         let len: c_int = bytes.len().try_into().unwrap();
         let mut x: c_int = 0;
         let mut y: c_int = 0;
