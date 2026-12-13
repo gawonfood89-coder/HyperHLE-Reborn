@@ -1536,6 +1536,15 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())stop {
+    // Real iOS posts MPMoviePlayerPlaybackDidFinishNotification when a movie
+    // that is playing is stopped. Many apps (e.g. MapleStory Chronicle) skip
+    // their intro movie via `stop` and only resume their own scene from that
+    // notification, so without it the movie view stays frozen on screen.
+    let was_playing = env
+        .objc
+        .borrow::<MPMoviePlayerControllerHostObject>(this)
+        .playback_state
+        == MPMoviePlaybackStatePlaying;
     cancel_pending_playback_finish(env, this);
     {
         let host = env.objc.borrow_mut::<MPMoviePlayerControllerHostObject>(this);
@@ -1551,6 +1560,16 @@ pub const CLASSES: ClassExports = objc_classes! {
         set_movie_view_hidden(env, this, true);
     }
     enqueue(env, PendingNotification::PlaybackStateChange(this), Instant::now());
+    if was_playing {
+        enqueue(
+            env,
+            PendingNotification::PlaybackDidFinish {
+                player: this,
+                reason: MPMovieFinishReasonPlaybackEnded,
+            },
+            Instant::now(),
+        );
+    }
     if !use_movie_player_fix {
         dismiss_unparented_movie_view(env, this);
     }
