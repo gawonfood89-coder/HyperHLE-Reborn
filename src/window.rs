@@ -1727,18 +1727,7 @@ impl Window {
                 log_once!("TOUCHHLE_DISABLE_TOUCH_ROTATION: not rotating touch hit-test coordinates");
                 [x, y]
             } else {
-                // Use the same rotation the picture is presented with, so a
-                // `--present-rotate=N` override moves the touch mapping too.
-                let present_matrix = match crate::gles::present::PRESENT_ROTATE_OVERRIDE
-                    .load(std::sync::atomic::Ordering::Relaxed)
-                {
-                    0 => Matrix::identity(),
-                    90 => Matrix::z_rotation(FRAC_PI_2),
-                    180 => Matrix::z_rotation(PI),
-                    270 => Matrix::z_rotation(-FRAC_PI_2),
-                    _ => window.rotation_matrix(),
-                };
-                let matrix = present_matrix.inverse().unwrap();
+                let matrix = window.rotation_matrix().inverse().unwrap();
                 matrix.transform([x, y])
             };
 
