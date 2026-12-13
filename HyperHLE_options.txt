@@ -49,4 +49,5 @@ com.gamevil.BS2009: --rotate-180
 
 com.gamevil.zenonia5free:--landscape-left --ignore-status-bar-orientation --present-mode=readback --no-network-access --assume-network-reachable --capture-offline-tcp --fake-check-item=N --capture-offline-tcp-reply=hdr,0c0000010200000000000000 --patch-thumb=0x55820:0xDE00
 com.nexonmobile.maplestory.thief: --landscape-left --fix-movie-player --force-composition
-com.nexonmobile.maplecygnus: --landscape-left --manual-ui-rotation
+com.nexonmobile.maplecygnus: --landscape-left --manual-ui-rotation --zero-memory-on-alloc
+co.kr.bugs.game.cn.tapsonic: --allow-network-access --assume-network-reachable --ignore-main-runloop-stop
