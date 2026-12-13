@@ -466,19 +466,6 @@ fn run_session<T: Iterator<Item = String>>(
         }
     }
 
-    // MapleStory Live is landscape-only and lays its EAGL render target out
-    // from UIScreen.bounds. With portrait-native bounds it renders a 320x480
-    // frame that gets stretched into the landscape window and looks turned
-    // sideways, so report landscape bounds like the other landscape-only
-    // compatibility profiles above.
-    if app_id == "com.nexonmobile.maplelive.free"
-        && std::env::var_os("TOUCHHLE_LANDSCAPE_UISCREEN_BOUNDS").is_none()
-    {
-        unsafe {
-            std::env::set_var("TOUCHHLE_LANDSCAPE_UISCREEN_BOUNDS", "1");
-        }
-    }
-
     // ULTRAHLE_MINIONJUMP_SCREEN_BEGIN
     // Minion Jump / SheepEscape needs the iPad landscape identity/profile.
     unsafe {
