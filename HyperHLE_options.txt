@@ -39,13 +39,13 @@ com.popcap.ios.PvZ2: --device-family=iphone-4 --no-corrupt-game
 com.gamevil.advena: --landscape-left --ignore-status-bar-orientation --present-mode=readback --capture-offline-tcp-any --capture-offline-tcp-reply=05000e0101,00000000000000000000000000000000000000000000000
 
 com.gamevil.zenonia3: --landscape-left --ignore-status-bar-orientation --present-mode=readback
-com.com2us.feanor2: --landscape-right --ignore-status-bar-orientation --present-mode=readback --ui-scale=1 --force-landscape-movies --landscape-left
+com.com2us.feanor2: --landscape-right --ignore-status-bar-orientation --present-mode=readback --ui-scale=1 --force-landscape-movies --landscape-right
 com.nhncorp.SKANIMAK: --landscape-left --ignore-status-bar-orientation --present-mode=readback --no-network-access
 com.nexonmobile.maplelive.free: --flip-180 --patch-thumb=0xf5de8:0xbf00
 com.gamevil.illusia: --landscape-left --ignore-status-bar-orientation --present-mode=readback
 com.gamevil.doz.free: --landscape-left --assume-network-reachable --force-landscape-movies --landscape-left
 com.gameloft.AssassinsCreed: --force-landscape-movies --landscape-left
-com.gamevil.BS2009: --rotate-180
+com.gamevil.BS2009: --flip-180
 
 com.gamevil.zenonia5free:--landscape-left --ignore-status-bar-orientation --present-mode=readback --no-network-access --assume-network-reachable --capture-offline-tcp --fake-check-item=N --capture-offline-tcp-reply=hdr,0c0000010200000000000000 --patch-thumb=0x55820:0xDE00
 com.nexonmobile.maplestory.thief: --landscape-left --fix-movie-player --force-composition
