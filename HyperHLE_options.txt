@@ -41,7 +41,7 @@ com.gamevil.advena: --landscape-left --ignore-status-bar-orientation --present-m
 com.gamevil.zenonia3: --landscape-left --ignore-status-bar-orientation --present-mode=readback
 com.com2us.feanor2: --landscape-right --ignore-status-bar-orientation --present-mode=readback --ui-scale=1 --force-landscape-movies --landscape-left
 com.nhncorp.SKANIMAK: --landscape-left --ignore-status-bar-orientation --present-mode=readback --no-network-access
-
+com.nexonmobile.maplelive.free: --flip-180 --patch-thumb=0xf5de8:0xbf00
 com.gamevil.illusia: --landscape-left --ignore-status-bar-orientation --present-mode=readback
 com.gamevil.doz.free: --landscape-left --assume-network-reachable --force-landscape-movies --landscape-left
 com.gameloft.AssassinsCreed: --force-landscape-movies --landscape-left
