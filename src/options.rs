@@ -312,6 +312,10 @@ pub struct Options {
     /// `--rotate-180`: turn the final picture 180 degrees. Display only; touch
     /// input is not changed.
     pub rotate_display_180: bool,
+    /// `--flip-180`: turn the final picture 180 degrees AND rotate touch input
+    /// the same way, so the game stays playable with the phone held the other
+    /// way round.
+    pub flip_180: bool,
     pub deadzone: f32,
     pub analog_stick_tilt_controls: bool,
     pub x_tilt_range: f32,
@@ -604,6 +608,7 @@ impl Default for Options {
             ui_scale: NonZeroU32::new(2).unwrap(),
             mirror_display_x: false,
             rotate_display_180: false,
+            flip_180: false,
             analog_stick_tilt_controls: true,
             deadzone: 0.1,
             x_tilt_range: 60.0,
@@ -819,6 +824,8 @@ impl Options {
             self.mirror_display_x = true;
         } else if arg == "--rotate-180" {
             self.rotate_display_180 = true;
+        } else if arg == "--flip-180" {
+            self.flip_180 = true;
         } else if arg == "--disable-analog-stick-tilt-controls" {
             self.analog_stick_tilt_controls = false;
         } else if arg == "--enable-analog-stick-tilt-controls" {

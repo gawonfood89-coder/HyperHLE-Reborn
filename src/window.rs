@@ -34,6 +34,11 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::num::NonZeroU32;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Set by `--flip-180`: the final picture is turned 180 degrees (see
+/// `gles::present::ROTATE_DISPLAY_180`), so touch input has to be turned the
+/// same way before it is mapped into the guest's coordinate space.
+pub static FLIP_TOUCH_180: AtomicBool = AtomicBool::new(false);
 use std::time::{Duration, Instant};
 
 static ANDROID_ANGLE_UNAVAILABLE: AtomicBool = AtomicBool::new(false);
@@ -1696,6 +1701,11 @@ impl Window {
             };
             // Clamp touches in letterbox bars to the nearest visible edge.
             let (x, y) = geometry::normalize_viewport_coords((in_x, in_y), (vx, vy, vw, vh));
+            let (x, y) = if FLIP_TOUCH_180.load(Ordering::Relaxed) {
+                (-x, -y)
+            } else {
+                (x, y)
+            };
             // `TOUCHHLE_LANDSCAPE_UISCREEN_BOUNDS=1` (e.g. Asphalt Xtreme) makes
             // UIScreen.bounds report the interface-oriented size, and the window
             // it is forced to match is landscape too. The presenter's device

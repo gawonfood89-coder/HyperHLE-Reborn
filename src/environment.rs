@@ -589,9 +589,10 @@ impl Environment {
             std::sync::atomic::Ordering::Relaxed,
         );
         crate::gles::present::ROTATE_DISPLAY_180.store(
-            options.rotate_display_180,
+            options.rotate_display_180 || options.flip_180,
             std::sync::atomic::Ordering::Relaxed,
         );
+        crate::window::FLIP_TOUCH_180.store(options.flip_180, std::sync::atomic::Ordering::Relaxed);
         // MapleStory Live (landscape-only): starting from the plist-derived
         // landscape orientation leaves the Android activity in portrait with
         // the picture turned. Starting from PortraitUpsideDown (the "down"
