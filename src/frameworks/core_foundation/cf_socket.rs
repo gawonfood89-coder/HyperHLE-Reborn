@@ -93,12 +93,16 @@ fn CFSocketCreate(
     _context: MutVoidPtr,
 ) -> CFSocketRef {
     assert!(allocator == kCFAllocatorDefault || env.mem.read(allocator).is_system_default());
+    // TEMP DIAGNOSTIC: also log the guest return address (LR) so the code that
+    // asked for the socket can be located in the app binary.
+    let lr = env.cpu.regs()[crate::cpu::Cpu::LR];
     log!(
-        "CFSocketCreate: family={} type={} protocol={} callbacks={} — stubbed, returning null",
+        "CFSocketCreate: family={} type={} protocol={} callbacks={} lr={:#x} — stubbed, returning null",
         protocol_family,
         socket_type,
         protocol,
-        callback_types
+        callback_types,
+        lr
     );
     nil
 }
@@ -200,12 +204,14 @@ fn CFSocketSetAddress(
 }
 
 fn CFSocketConnectToAddress(
-    _env: &mut Environment,
+    env: &mut Environment,
     _s: CFSocketRef,
     _address: CFTypeRef, // CFDataRef
     _timeout: f64,
 ) -> CFSocketError {
-    log!("CFSocketConnectToAddress: stubbed, returning error");
+    // TEMP DIAGNOSTIC: log caller address (see CFSocketCreate).
+    let lr = env.cpu.regs()[crate::cpu::Cpu::LR];
+    log!("CFSocketConnectToAddress: lr={:#x} — stubbed, returning error", lr);
     kCFSocketError
 }
 
