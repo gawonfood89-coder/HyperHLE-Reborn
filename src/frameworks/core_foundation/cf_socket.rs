@@ -104,27 +104,20 @@ fn CFSocketCreate(
         callback_types,
         lr
     );
-    // TEMP DIAGNOSTIC: walk the Thumb frame-pointer chain (r7) to print the
-    // guest call stack. Stays inside [sp, sp+2MiB) so it cannot touch
-    // unmapped memory.
+    // TEMP DIAGNOSTIC: the frame-pointer walk did not work for this app, so
+    // scan the 1 KiB above SP for words that look like Thumb return addresses
+    // into the app's __text (0x3d3d..0x15edf5, odd). The nearest ones to SP
+    // are the innermost callers.
     {
         let sp = env.cpu.regs()[crate::cpu::Cpu::SP];
-        let mut fp = env.cpu.regs()[7];
-        let mut chain: Vec<u32> = vec![lr];
-        for _ in 0..16 {
-            if fp & 3 != 0 || fp < sp || fp >= sp.wrapping_add(0x20_0000) {
-                break;
+        let mut found: Vec<String> = Vec::new();
+        for i in 0..256u32 {
+            let v: u32 = env.mem.read(ConstPtr::<u32>::from_bits(sp.wrapping_add(i * 4)));
+            if (v & 1) == 1 && v >= 0x3d3d && v < 0x15edf5 {
+                found.push(format!("+{:#x}:{:#x}", i * 4, v));
             }
-            let next_fp: u32 = env.mem.read(ConstPtr::<u32>::from_bits(fp));
-            let ret: u32 = env.mem.read(ConstPtr::<u32>::from_bits(fp + 4));
-            chain.push(ret);
-            if next_fp <= fp {
-                break;
-            }
-            fp = next_fp;
         }
-        let chain_str: Vec<String> = chain.iter().map(|a| format!("{:#x}", a)).collect();
-        log!("CFSocketCreate CALLCHAIN: {}", chain_str.join(" <- "));
+        log!("CFSocketCreate STACKSCAN sp={:#x}: {}", sp, found.join(" "));
     }
     nil
 }
