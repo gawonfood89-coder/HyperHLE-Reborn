@@ -1253,38 +1253,6 @@ impl Window {
 
         }
 
-        // Android: make sure the host activity really follows the requested
-        // landscape orientation. SDL2 only evaluates the orientation hint when
-        // a window is created or when its "resizable" state changes, and some
-        // launch paths (picker -> game) leave the activity in portrait while
-        // the guest is drawn rotated inside it. Re-run the same sequence that
-        // `rotate_device` uses so the activity is asked to rotate again.
-        if env::consts::OS == "android"
-            && Self::rotatable_fullscreen()
-            && matches!(
-                device_orientation,
-                DeviceOrientation::LandscapeLeft | DeviceOrientation::LandscapeRight
-            )
-        {
-            set_sdl2_orientation(device_orientation);
-            if let Err(err) = window.set_fullscreen(sdl2::video::FullscreenType::Off) {
-                log!("Warning: couldn't leave fullscreen to apply orientation: {}", err);
-            }
-            unsafe {
-                let window_raw = window.raw();
-                sdl2_sys::SDL_SetWindowResizable(window_raw, sdl2_sys::SDL_bool::SDL_FALSE);
-                sdl2_sys::SDL_SetWindowResizable(window_raw, sdl2_sys::SDL_bool::SDL_TRUE);
-            }
-            if let Err(err) = window.set_fullscreen(sdl2::video::FullscreenType::True) {
-                log!("Warning: couldn't return to fullscreen after applying orientation: {}", err);
-            }
-            log!(
-                "Android: requested host orientation for {:?}; window size is now {:?}.",
-                device_orientation,
-                window.size()
-            );
-        }
-
         if env::consts::OS == "android" {
             // Disable blocking of event loop when app is paused.
             sdl2::hint::set("SDL_ANDROID_BLOCK_ON_PAUSE", "0");
