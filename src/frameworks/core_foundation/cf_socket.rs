@@ -10,7 +10,7 @@
 use super::cf_allocator::{kCFAllocatorDefault, CFAllocatorRef};
 use super::{CFRelease, CFRetain, CFTypeRef};
 use crate::dyld::{export_c_func, FunctionExports};
-use crate::mem::{ConstVoidPtr, MutVoidPtr};
+use crate::mem::{ConstPtr, ConstVoidPtr, MutVoidPtr};
 use crate::objc::{nil, objc_classes, ClassExports, HostObject};
 use crate::Environment;
 
@@ -104,6 +104,28 @@ fn CFSocketCreate(
         callback_types,
         lr
     );
+    // TEMP DIAGNOSTIC: walk the Thumb frame-pointer chain (r7) to print the
+    // guest call stack. Stays inside [sp, sp+2MiB) so it cannot touch
+    // unmapped memory.
+    {
+        let sp = env.cpu.regs()[crate::cpu::Cpu::SP];
+        let mut fp = env.cpu.regs()[7];
+        let mut chain: Vec<u32> = vec![lr];
+        for _ in 0..16 {
+            if fp & 3 != 0 || fp < sp || fp >= sp.wrapping_add(0x20_0000) {
+                break;
+            }
+            let next_fp: u32 = env.mem.read(ConstPtr::<u32>::from_bits(fp));
+            let ret: u32 = env.mem.read(ConstPtr::<u32>::from_bits(fp + 4));
+            chain.push(ret);
+            if next_fp <= fp {
+                break;
+            }
+            fp = next_fp;
+        }
+        let chain_str: Vec<String> = chain.iter().map(|a| format!("{:#x}", a)).collect();
+        log!("CFSocketCreate CALLCHAIN: {}", chain_str.join(" <- "));
+    }
     nil
 }
 
