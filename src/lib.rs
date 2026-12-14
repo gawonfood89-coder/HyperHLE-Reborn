@@ -304,7 +304,6 @@ pub fn main<T: Iterator<Item = String>>(args: T) -> Result<Option<GuestTerminati
         // wants them gets them set again when its session starts.
         gles::present::MIRROR_DISPLAY_X.store(false, std::sync::atomic::Ordering::Relaxed);
         gles::present::ROTATE_DISPLAY_180.store(false, std::sync::atomic::Ordering::Relaxed);
-        gles::present::PRESENT_ROTATE_OVERRIDE.store(-1, std::sync::atomic::Ordering::Relaxed);
         if can_return_to_picker && matches!(result, Some(GuestTermination::ReturnToPicker)) {
             next_args = vec![program.clone()];
             returning_to_picker = true;

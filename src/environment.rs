@@ -592,21 +592,18 @@ impl Environment {
             options.rotate_display_180,
             std::sync::atomic::Ordering::Relaxed,
         );
-        // MapleStory Live is a landscape-only game whose EAGL layer is laid out
-        // in portrait axes. The orientation-derived rotation (-90 degrees for
-        // LandscapeLeft) leaves it turned sideways; a 180 degree presentation
-        // rotation (shared with the touch mapping) shows it upright. Apply
-        // that by default, unless the user chose a rotation explicitly.
+        // MapleStory Live (landscape-only): starting from the plist-derived
+        // landscape orientation leaves the Android activity in portrait with
+        // the picture turned. Starting from PortraitUpsideDown (the "down"
+        // arrow in Settings > Display > Orientation) lets the game switch to
+        // landscape itself, which rotates the host window correctly and keeps
+        // touches aligned. Only used when no orientation was chosen.
         if bundle.bundle_identifier() == "com.nexonmobile.maplelive.free"
-            && options.present_rotate.is_none()
+            && options.initial_orientation == window::DeviceOrientation::Portrait
         {
-            log!("Applying MapleStory Live default presentation rotation (180).");
-            options.present_rotate = Some(180);
+            log!("Applying MapleStory Live default start orientation (PortraitUpsideDown).");
+            options.initial_orientation = window::DeviceOrientation::PortraitUpsideDown;
         }
-        crate::gles::present::PRESENT_ROTATE_OVERRIDE.store(
-            options.present_rotate.map(|d| d as i32).unwrap_or(-1),
-            std::sync::atomic::Ordering::Relaxed,
-        );
         if options.initial_orientation == window::DeviceOrientation::Portrait && !portrait_supported
         {
             if let Some(&non_portrait_orientation) = bundle
