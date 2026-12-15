@@ -1296,7 +1296,19 @@ impl Window {
         // TODO: some apps specify their orientation in Info.plist, we could use
         // that here.
         let device_family = options.device_family.unwrap_or(DeviceFamily::iPhone);
-        let device_orientation = options.initial_orientation;
+        let target_orientation = options.initial_orientation;
+        // `--rotate-after-start`: starting the host window directly in
+        // landscape can leave the Android activity in portrait (letterboxed,
+        // touches misaligned, orientation flapping). Create it in portrait and
+        // use the runtime rotation path (see end of this function) instead.
+        let rotate_after_start = options.rotate_after_start
+            && Self::rotatable_fullscreen()
+            && target_orientation != DeviceOrientation::Portrait;
+        let device_orientation = if rotate_after_start {
+            DeviceOrientation::Portrait
+        } else {
+            target_orientation
+        };
         let fullscreen = options.fullscreen;
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let preserve_aspect_ratio = options.preserve_aspect_ratio;
@@ -1607,6 +1619,14 @@ impl Window {
             window.display_splash();
         }
 
+        if rotate_after_start {
+            log!(
+                "ORIENT-DIAG --rotate-after-start: window created as Portrait, rotating to {:?}",
+                target_orientation
+            );
+            window.rotate_device_impl(target_orientation, /* redraw_splash: */ true);
+        }
+
         Ok(window)
     }
 
@@ -1888,6 +1908,10 @@ impl Window {
                 | E::KeyDown { .. } | E::KeyUp { .. }
                 | E::ControllerButtonDown { .. } | E::ControllerButtonUp { .. }) {
                 self.presentation_revision = self.presentation_revision.wrapping_add(1);
+            }
+
+            if let E::Window { win_event, .. } = &event {
+                self.log_geometry_diag(&format!("{:?}", win_event));
             }
 
             // Virtual accelerometer
@@ -3158,6 +3182,13 @@ impl Window {
             log!("Warning: rotate_device called off main stack, skipping");
             return;
         }
+        log!(
+            "ORIENT-DIAG rotate_device {:?} -> {:?}; window={:?} drawable={:?}",
+            self.device_orientation,
+            new_orientation,
+            self.window.size(),
+            self.window.drawable_size()
+        );
         if new_orientation == self.device_orientation {
             return;
         }
@@ -3240,6 +3271,26 @@ impl Window {
 
     pub fn device_family(&self) -> DeviceFamily {
         self.device_family
+    }
+
+    /// Diagnostics for host window/orientation problems: logs whenever the
+    /// host window size, drawable size, guest orientation or viewport changes.
+    fn log_geometry_diag(&self, why: &str) {
+        use std::sync::Mutex;
+        static LAST: Mutex<Option<String>> = Mutex::new(None);
+        let now = format!(
+            "window={:?} drawable={:?} orientation={:?} viewport={:?} stretch={}",
+            self.window.size(),
+            self.window.drawable_size(),
+            self.device_orientation,
+            self.viewport(),
+            self.stretch_to_fit
+        );
+        let mut last = LAST.lock().unwrap();
+        if last.as_deref() != Some(now.as_str()) {
+            log!("GEOM-DIAG ({}) {}", why, now);
+            *last = Some(now);
+        }
     }
 
     pub fn screen_size(&self) -> (u32, u32) {

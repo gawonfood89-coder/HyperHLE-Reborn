@@ -270,6 +270,9 @@ pub struct Options {
     /// Android/iOS: stretch the emulated display over the whole host screen
     /// instead of letterboxing it (touches use the same stretched viewport).
     pub stretch_to_fit: bool,
+    /// Android/iOS: create the host window in portrait and then rotate it to
+    /// the app's start orientation with the runtime rotation path.
+    pub rotate_after_start: bool,
     pub device_family: Option<DeviceFamily>,
     pub auto_device_family: bool,
     /// When set, the guest sees a screen of exactly this size (in points) and
@@ -599,6 +602,7 @@ impl Default for Options {
             fullscreen: false,
             preserve_aspect_ratio: false,
             stretch_to_fit: false,
+            rotate_after_start: false,
             trainer_disabled: true,
             quick_menu: false,
             bind_buttons: false,
@@ -745,6 +749,10 @@ impl Options {
             self.preserve_aspect_ratio = true;
         } else if arg == "--no-preserve-aspect-ratio" {
             self.preserve_aspect_ratio = false;
+        } else if arg == "--rotate-after-start" {
+            self.rotate_after_start = true;
+        } else if arg == "--no-rotate-after-start" {
+            self.rotate_after_start = false;
         } else if arg == "--stretch-to-fit" {
             self.stretch_to_fit = true;
         } else if arg == "--no-stretch-to-fit" {
