@@ -267,6 +267,9 @@ pub struct Options {
     pub fullscreen: bool,
     /// Keep the emulated display's aspect ratio when resizing a desktop window.
     pub preserve_aspect_ratio: bool,
+    /// Android/iOS: stretch the emulated display over the whole host screen
+    /// instead of letterboxing it (touches use the same stretched viewport).
+    pub stretch_to_fit: bool,
     pub device_family: Option<DeviceFamily>,
     pub auto_device_family: bool,
     /// When set, the guest sees a screen of exactly this size (in points) and
@@ -595,6 +598,7 @@ impl Default for Options {
         Options {
             fullscreen: false,
             preserve_aspect_ratio: false,
+            stretch_to_fit: false,
             trainer_disabled: true,
             quick_menu: false,
             bind_buttons: false,
@@ -741,6 +745,10 @@ impl Options {
             self.preserve_aspect_ratio = true;
         } else if arg == "--no-preserve-aspect-ratio" {
             self.preserve_aspect_ratio = false;
+        } else if arg == "--stretch-to-fit" {
+            self.stretch_to_fit = true;
+        } else if arg == "--no-stretch-to-fit" {
+            self.stretch_to_fit = false;
         } else if arg == "--fix-music" {
             self.gd_music_bypass = true;
         } else if arg == "--fix-movie-player" {

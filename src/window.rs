@@ -1036,6 +1036,9 @@ pub struct Window {
     fullscreen: bool,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     preserve_aspect_ratio: bool,
+    /// Copy of `stretch_to_fit` on [Options]; only used on Android/iOS.
+    #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
+    stretch_to_fit: bool,
     scale_hack: NonZeroU32,
     host_screen_size: Option<(u32, u32)>,
     internal_gl_ins: Option<Box<dyn GLESContext>>,
@@ -1475,6 +1478,7 @@ impl Window {
             fullscreen,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             preserve_aspect_ratio,
+            stretch_to_fit: options.stretch_to_fit,
             scale_hack,
             host_screen_size,
             internal_gl_ins: None,
@@ -3304,6 +3308,15 @@ impl Window {
             } else {
                 (0, 0, drawable_size.0, drawable_size.1)
             };
+        }
+
+        // `--stretch-to-fit`: fill the whole host screen (no letterbox bars).
+        // Touch mapping and presentation both go through this viewport, so
+        // they stay in agreement.
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        if self.stretch_to_fit {
+            let (w, h) = self.window.drawable_size();
+            return (0, 0, w, h);
         }
 
         // Fit the actual drawable in windowed mode too: the compositor may
