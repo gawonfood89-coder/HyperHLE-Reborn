@@ -101,6 +101,12 @@ struct CTFontHostObject {
     font: id,
     matrix: Option<CGAffineTransform>,
     attributes: id,
+    /// Set for fonts returned by `CTFontCreateForString` when no bundled font
+    /// can draw the requested text (e.g. U+FFFD). Real Core Text falls back to
+    /// the "LastResort" font, which maps every code point, so apps that keep
+    /// asking for a covering font until `CTFontGetGlyphsForCharacters`
+    /// succeeds (ILLUSIA 2's CGxFont) terminate. Without this they loop forever.
+    last_resort: bool,
 }
 impl HostObject for CTFontHostObject {}
 
@@ -224,6 +230,7 @@ fn alloc_font(env: &mut Environment, font: id) -> CTFontRef {
             font,
             matrix: None,
             attributes: nil,
+            last_resort: false,
         }),
         &mut env.mem,
     )
@@ -890,9 +897,23 @@ fn CTFontCreateForString(
     );
     let size = CTFontGetSize(env, font);
     let fallback = crate::frameworks::uikit::ui_font::fallback_font_for_text(env, &text);
+    // If even the fallback cannot draw the text (U+FFFD, private-use or
+    // unassigned code points, lone surrogates...), behave like Core Text's
+    // LastResort font instead of returning another font that cannot map it.
+    let last_resort = !crate::frameworks::uikit::ui_font::font_maps_text(&fallback, &text);
+    if last_resort {
+        log!(
+            "CTFontCreateForString: no bundled font can draw {:?}; returning a last-resort font",
+            text
+        );
+    }
     let ui = new_uifont_with_custom_font(env, fallback, size);
     retain(env, ui);
-    alloc_font(env, ui)
+    let ct_font = alloc_font(env, ui);
+    if last_resort {
+        env.objc.borrow_mut::<CTFontHostObject>(ct_font).last_resort = true;
+    }
+    ct_font
 }
 
 fn CTFontGetSymbolicTraits(env: &mut Environment, font: CTFontRef) -> u32 {
@@ -2001,6 +2022,19 @@ fn CTFontGetGlyphsForCharacters(
 ) -> bool {
     if font.is_null() || characters.is_null() || glyphs.is_null() || count <= 0 {
         return false;
+    }
+    if !is_uifont(env, font) && env.objc.borrow::<CTFontHostObject>(font).last_resort {
+        // LastResort behaviour: every character "maps". Use the real glyph when
+        // the face has one, otherwise a '?' placeholder, and report success.
+        let ui_font = ui_font_for_ct_font(env, font);
+        let face = font_from_uifont(env, ui_font).unwrap_or_else(Font::sans_regular);
+        let placeholder = face.glyph_id_for_unicode('?').0;
+        for i in 0..count as u32 {
+            let c: unichar = env.mem.read(characters + i);
+            let g = glyph_for_code_unit(&face, c);
+            env.mem.write(glyphs + i, if g != 0 { g } else { placeholder });
+        }
+        return true;
     }
     if !fix_text(env) {
         // Legacy behavior: always fall back to the bundled sans-serif font
