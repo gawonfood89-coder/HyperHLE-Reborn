@@ -127,6 +127,16 @@ pub fn deliver_pending(env: &mut Environment) {
                             (s, kCFSocketConnectCallBack, nil, MutVoidPtr::null(), info),
                         );
                     }
+                    // The app only considers the socket connected once it has seen
+                    // both the connect callback and a write callback (the socket
+                    // becoming writable), so deliver the write callback too.
+                    if types & kCFSocketWriteCallBack != 0 {
+                        log!("CFSocket: delivering write callback (socket writable)");
+                        let _: () = callout.call_from_host(
+                            env,
+                            (s, kCFSocketWriteCallBack, nil, MutVoidPtr::null(), info),
+                        );
+                    }
                 }
                 Some(bytes) => {
                     if types & kCFSocketDataCallBack == kCFSocketDataCallBack {
