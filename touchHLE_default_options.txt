@@ -386,6 +386,14 @@ com.foursakenmedia.civilwar: --reverse-attrib-locations
 # Illusia: draws in landscape but never declares or requests an orientation.
 com.gamevil.illusia: --landscape-left
 
+# ILLUSIA 2 is a 3:2 landscape game; on tall Android screens it is letterboxed.
+# Stretch it over the whole screen (touches follow the same viewport).
+# --fix-text: the legacy CTFontGetGlyphsForCharacters returns glyph IDs of a
+# different (CJK) font than the one asked, so Hangul drew as boxes.
+# --ignore-status-bar-orientation: like Zenonia 3, Gamevil's engine asks for
+# other orientations at runtime, which flipped the screen on its own.
+com.gamevil.illusia2free: --landscape-left --stretch-to-fit --fix-text --ignore-status-bar-orientation --rotate-after-start
+
 # Asphalt Xtreme (Gameloft, landscape-only, iOS 6+): the engine builds its
 # full-screen EAGL view from UIScreen.bounds while the view is still detached
 # from the window, and never rebuilds the surface afterwards. With the
