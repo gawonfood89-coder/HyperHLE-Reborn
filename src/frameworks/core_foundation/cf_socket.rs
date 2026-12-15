@@ -116,6 +116,22 @@ fn fake_server_replies(sent: &[u8]) -> Vec<Vec<u8>> {
                 frame.extend_from_slice(&payload);
                 replies.push(frame);
             }
+            // Request 88 (0x58, no body): the app asks for its list of
+            // owned entries. The response (opcode 0x59) is: u8 result
+            // (0 = ok), then a list of `u8 count; count x { u32 id; u8 n;
+            // n x u32 }`. Answer with an empty list.
+            88 => {
+                let mut payload = Vec::new();
+                payload.extend_from_slice(&0x59u16.to_le_bytes());
+                payload.push(0);
+                payload.push(0);
+                let total = (6 + payload.len()) as u32;
+                let mut frame = Vec::new();
+                frame.extend_from_slice(&total.to_le_bytes());
+                frame.extend_from_slice(&0xffffu16.to_le_bytes());
+                frame.extend_from_slice(&payload);
+                replies.push(frame);
+            }
             _ => {}
         }
         offset += len;
