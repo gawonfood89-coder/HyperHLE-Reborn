@@ -31,6 +31,7 @@ mod fastmap;
 mod abi;
 mod android_jni;
 mod android_media;
+mod android_orientation;
 mod android_web_view;
 mod audio;
 mod bundle;

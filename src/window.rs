@@ -646,17 +646,20 @@ fn set_sdl2_orientation(orientation: DeviceOrientation) {
         return;
     }
     // Despite the name, this hint works on Android too.
-    sdl2::hint::set(
-        "SDL_IOS_ORIENTATIONS",
-        match orientation {
-            DeviceOrientation::Portrait => "Portrait",
-            // The inversion is deliberate. These probably correspond to
-            // iPhone OS content orientations?
-            DeviceOrientation::PortraitUpsideDown => "PortraitUpsideDown",
-            DeviceOrientation::LandscapeLeft => "LandscapeRight",
-            DeviceOrientation::LandscapeRight => "LandscapeLeft",
-        },
-    );
+    let hint = match orientation {
+        DeviceOrientation::Portrait => "Portrait",
+        // The inversion is deliberate. These probably correspond to
+        // iPhone OS content orientations?
+        DeviceOrientation::PortraitUpsideDown => "PortraitUpsideDown",
+        DeviceOrientation::LandscapeLeft => "LandscapeRight",
+        DeviceOrientation::LandscapeRight => "LandscapeLeft",
+    };
+    sdl2::hint::set("SDL_IOS_ORIENTATIONS", hint);
+    // SDL does not reliably forward the hint to the Android Activity (it can
+    // stay in portrait, e.g. when a landscape app is launched from the
+    // portrait app picker, which squeezes the picture and misaligns touches),
+    // so apply it ourselves. No-op on other platforms.
+    crate::android_orientation::request_orientation(hint);
 }
 
 /// COMPAT: per-game accelerometer axis remap, applied to real-sensor data in
@@ -1238,6 +1241,10 @@ impl Window {
         let video_ctx = sdl_ctx
             .video()
             .map_err(|err| format!("SDL video initialization failed: {}", err))?;
+
+        // Needs the real SDL thread stack (see android_orientation); must be
+        // done before the first set_sdl2_orientation().
+        crate::android_orientation::populate_jni_cache();
 
         // The "hidapi" feature of rust-sdl2 is enabled so that sdl2::sensor
         // is available, but we don't want to enable SDL's HIDAPI controller
