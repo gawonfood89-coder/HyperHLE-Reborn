@@ -49,6 +49,7 @@ pub const DYLIB: crate::dyld::HostDylib = crate::dyld::HostDylib {
         cf_binary_heap::CLASSES,
         cf_run_loop_timer::CLASSES, // Special internal classes.
         cf_file_descriptor::CLASSES,
+        cf_socket::CLASSES,
         cf_run_loop::CLASSES,
         cf_host::CLASSES,
         cf_net_service::CLASSES,
