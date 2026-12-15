@@ -15,6 +15,19 @@ View options:
         emulated display's aspect ratio. By default, the display stretches to
         fill the window. The app picker also exposes this in Graphics settings.
 
+    --stretch-to-fit / --no-stretch-to-fit
+        On Android/iOS, stretch the app's output over the whole screen instead
+        of keeping its aspect ratio with black bars. The picture is distorted
+        if the app's aspect ratio differs from the screen's. Touch input uses
+        the same stretched area. Off by default.
+
+    --rotate-after-start / --no-rotate-after-start
+        On Android/iOS, create the host window in portrait and then rotate it
+        to the app's start orientation the same way a runtime rotation does,
+        instead of creating it already rotated. Works around the host activity
+        staying in portrait (picture turned, not fullscreen, touches
+        misaligned) for apps that start in landscape. Off by default.
+
     --landscape-left
     --landscape-right
     --upside-down
