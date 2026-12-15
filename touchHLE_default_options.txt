@@ -390,9 +390,10 @@ com.gamevil.illusia: --landscape-left
 # Stretch it over the whole screen (touches follow the same viewport).
 # --fix-text: the legacy CTFontGetGlyphsForCharacters returns glyph IDs of a
 # different (CJK) font than the one asked, so Hangul drew as boxes.
-# --ignore-status-bar-orientation: like Zenonia 3, Gamevil's engine asks for
-# other orientations at runtime, which flipped the screen on its own.
-com.gamevil.illusia2free: --landscape-left --stretch-to-fit --fix-text --ignore-status-bar-orientation --rotate-after-start
+# --stretch-to-fit: the game is 3:2 and would be letterboxed on tall screens.
+# --rotate-after-start: create the host window in portrait and rotate it with
+# the runtime rotation path (the host Activity must really end up in landscape).
+com.gamevil.illusia2free: --landscape-left --stretch-to-fit --fix-text --rotate-after-start
 
 # Asphalt Xtreme (Gameloft, landscape-only, iOS 6+): the engine builds its
 # full-screen EAGL view from UIScreen.bounds while the view is still detached
