@@ -286,6 +286,10 @@ fn CFSocketGetNative(env: &mut Environment, s: CFSocketRef) -> CFSocketNativeHan
     if s.is_null() {
         return -1;
     }
+    log!(
+        "CFSocketGetNative (called from guest lr=0x{:x})",
+        env.cpu.regs()[crate::cpu::Cpu::LR]
+    );
     env.objc.borrow::<CFSocketHostObject>(s).native_handle
 }
 
@@ -362,11 +366,16 @@ fn CFSocketConnectToAddress(
         target,
         timeout
     );
+    log!(
+        "CFSocketConnectToAddress returning success (called from guest lr=0x{:x})",
+        env.cpu.regs()[crate::cpu::Cpu::LR]
+    );
     env.objc.borrow_mut::<CFSocketHostObject>(s).connected = true;
-    if timeout <= 0.0 {
-        CFRetain(env, s);
-        queue_event(PendingEvent::Connect(s.to_bits()));
-    }
+    // The app (like AsyncSocket) tracks "connected" from the connect callback,
+    // so deliver it from the run loop for both blocking and background
+    // connects.
+    CFRetain(env, s);
+    queue_event(PendingEvent::Connect(s.to_bits()));
     kCFSocketSuccess
 }
 
@@ -403,6 +412,10 @@ fn CFSocketCreateRunLoopSource(
 ) -> CFRunLoopSourceRef {
     // Socket events are delivered by `deliver_pending` from the run loop, so
     // this source is only a placeholder the app can add and remove.
+    log!(
+        "CFSocketCreateRunLoopSource (called from guest lr=0x{:x})",
+        env.cpu.regs()[crate::cpu::Cpu::LR]
+    );
     let class = env
         .objc
         .get_known_class("_touchHLE_CFRunLoopSource", &mut env.mem);
@@ -424,7 +437,10 @@ fn CFSocketInvalidate(env: &mut Environment, s: CFSocketRef) {
     if s.is_null() {
         return;
     }
-    log!("CFSocketInvalidate");
+    log!(
+        "CFSocketInvalidate (called from guest lr=0x{:x})",
+        env.cpu.regs()[crate::cpu::Cpu::LR]
+    );
     env.objc.borrow_mut::<CFSocketHostObject>(s).valid = false;
 }
 
