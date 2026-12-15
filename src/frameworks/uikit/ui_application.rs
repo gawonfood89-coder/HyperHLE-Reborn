@@ -244,6 +244,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())setStatusBarOrientation:(UIInterfaceOrientation)orientation {
+    log!("ORIENT-DIAG setStatusBarOrientation:{} requested (current {:?})", orientation, env.window.as_ref().map(|w| w.current_rotation()));
     // `--force-landscape-movies`: a landscape movie holds the display in
     // landscape until it ends.
     if crate::frameworks::media_player::movie_orientation_locked(env) {
