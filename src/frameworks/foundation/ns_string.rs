@@ -60,6 +60,17 @@ pub const NSMacOSRomanStringEncoding: NSUInteger = 30;
 pub const NSUTF16StringEncoding: NSUInteger = NSUnicodeStringEncoding;
 pub const NSNextStepLatinStringEncoding: NSUInteger = 0x80000B01;
 pub const NSDOSKoreanStringEncoding: NSUInteger = 0x80000422;
+/// `kCFStringEncodingEUC_KR` (as NSStringEncoding). Korean games such as
+/// ILLUSIA 2 store their text in this encoding; without it the text was
+/// decoded as lossy UTF-8 and came out as U+FFFD.
+pub const NSEUCKRStringEncoding: NSUInteger = 0x80000940;
+/// `kCFStringEncodingDOSChineseSimplif` / `GB_18030_2000` / `EUC_CN` / `Big5`
+/// / `DOSChineseTrad`.
+pub const NSDOSChineseSimplifStringEncoding: NSUInteger = 0x80000421;
+pub const NSDOSChineseTradStringEncoding: NSUInteger = 0x80000423;
+pub const NSGB18030StringEncoding: NSUInteger = 0x80000632;
+pub const NSEUCCNStringEncoding: NSUInteger = 0x80000930;
+pub const NSBig5StringEncoding: NSUInteger = 0x80000A03;
 pub const NSUTF16BigEndianStringEncoding: NSUInteger = 0x90000100;
 pub const NSUTF16LittleEndianStringEncoding: NSUInteger = 0x94000100;
 pub const NSUTF32LittleEndianStringEncoding: NSUInteger = 0x9c000100;
@@ -94,6 +105,12 @@ const C_STRING_FRIENDLY_ENCODINGS: &[NSStringEncoding] = &[
     NSNEXTSTEPStringEncoding,
     NSNextStepLatinStringEncoding,
     NSDOSKoreanStringEncoding,
+    NSEUCKRStringEncoding,
+    NSDOSChineseSimplifStringEncoding,
+    NSDOSChineseTradStringEncoding,
+    NSGB18030StringEncoding,
+    NSEUCCNStringEncoding,
+    NSBig5StringEncoding,
 ];
 
 /// Unicode mappings for bytes 0x80..=0xFF in the NeXTSTEP / NSNEXTSTEP
@@ -125,6 +142,10 @@ fn encoding_rs_for(encoding: NSStringEncoding) -> Option<&'static encoding_rs::E
     Some(match encoding {
         NSShiftJISStringEncoding => encoding_rs::SHIFT_JIS,
         NSDOSKoreanStringEncoding => encoding_rs::EUC_KR,
+        NSEUCKRStringEncoding => encoding_rs::EUC_KR,
+        NSDOSChineseSimplifStringEncoding | NSEUCCNStringEncoding => encoding_rs::GBK,
+        NSGB18030StringEncoding => encoding_rs::GB18030,
+        NSDOSChineseTradStringEncoding | NSBig5StringEncoding => encoding_rs::BIG5,
         NSJapaneseEUCStringEncoding => encoding_rs::EUC_JP,
         NSISO2022JPStringEncoding => encoding_rs::ISO_2022_JP,
         NSISOLatin2StringEncoding => encoding_rs::ISO_8859_2,
@@ -3321,6 +3342,22 @@ fn line_range_helper(
 #[cfg(test)]
 mod ns_string_tests {
     use super::*;
+    /// `NSStringEncoding` 0x80000940 is `kCFStringEncodingEUC_KR`; apps such as
+    /// ILLUSIA 2 pass it directly. It must decode Korean text instead of
+    /// falling back to lossy UTF-8 (which produced U+FFFD).
+    #[test]
+    fn euc_kr_encoding_round_trips() {
+        let enc = encoding_rs_for(NSEUCKRStringEncoding).expect("EUC-KR must be mapped");
+        // "한글" and the CP949 extension syllable "똠".
+        let bytes = [0xc7, 0xd1, 0xb1, 0xdb, 0x8c, 0x63];
+        let (decoded, _, had_errors) = enc.decode(&bytes);
+        assert!(!had_errors);
+        assert_eq!(decoded, "한글똠");
+        let (encoded, _, had_errors) = enc.encode("한글똠");
+        assert!(!had_errors);
+        assert_eq!(&*encoded, &bytes[..]);
+        assert!(C_STRING_FRIENDLY_ENCODINGS.contains(&NSEUCKRStringEncoding));
+    }
     #[test]
     fn decimal_prefix_value_matches_long_long_value() {
         assert_eq!(decimal_prefix_value(""), 0);
