@@ -77,8 +77,50 @@ fn queue_event(event: PendingEvent) {
 /// Offline fake server. Receives the bytes the game sent and returns the reply
 /// packets to hand back through the socket's data callback.
 fn fake_server_replies(sent: &[u8]) -> Vec<Vec<u8>> {
-    let _ = sent;
-    Vec::new()
+    // Wire format (little endian), both directions:
+    //   u32 total length (including this header), u16 0xffff, u16 opcode, body.
+    let mut replies = Vec::new();
+    let mut offset = 0;
+    while offset + 8 <= sent.len() {
+        let len = u32::from_le_bytes([
+            sent[offset],
+            sent[offset + 1],
+            sent[offset + 2],
+            sent[offset + 3],
+        ]) as usize;
+        if len < 8 || offset + len > sent.len() {
+            break;
+        }
+        let opcode = u16::from_le_bytes([sent[offset + 6], sent[offset + 7]]);
+        log!(
+            "Fake server: request opcode {} ({} bytes)",
+            opcode,
+            len
+        );
+        match opcode {
+            // Login request (device id, country, language, model, OS version,
+            // bundle id). Answer with a successful login response (opcode 1):
+            //   u16 opcode, u8 result (0 = ok), 10 byte session id,
+            //   u32 (stored by the app), u8 flag.
+            0 => {
+                let mut payload = Vec::new();
+                payload.extend_from_slice(&1u16.to_le_bytes());
+                payload.push(0);
+                payload.extend_from_slice(&[0u8; 10]);
+                payload.extend_from_slice(&0u32.to_le_bytes());
+                payload.push(0);
+                let total = (6 + payload.len()) as u32;
+                let mut frame = Vec::new();
+                frame.extend_from_slice(&total.to_le_bytes());
+                frame.extend_from_slice(&0xffffu16.to_le_bytes());
+                frame.extend_from_slice(&payload);
+                replies.push(frame);
+            }
+            _ => {}
+        }
+        offset += len;
+    }
+    replies
 }
 
 fn hex(bytes: &[u8]) -> String {
