@@ -474,6 +474,7 @@ pub fn run_run_loop(
             // active video already disables the fullscreen EAGL fast path;
             // it must still respect the compositor's 60 Hz deadline.
             media_player::handle_players(env);
+            crate::frameworks::core_foundation::cf_socket::deliver_pending(env);
             let next_due = core_animation::recomposite_if_necessary(env, false);
             limit_sleep_time(&mut sleep_until, next_due);
         }
