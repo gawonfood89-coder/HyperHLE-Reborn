@@ -161,6 +161,36 @@ fn fake_server_replies(sent: &[u8]) -> Vec<Vec<u8>> {
                 frame.extend_from_slice(&payload);
                 replies.push(frame);
             }
+            // Request 86 (0x56, body: u8 product type, u32 product id): buy a
+            // product. Response opcode 0x57:
+            //   u8 result (0 = ok), u8 count, count x u32 acquired ids,
+            //   [u32, only when count != 0], u32 new balance.
+            // Report the requested product as acquired and keep the balance.
+            86 => {
+                let product_id = if len >= 13 {
+                    u32::from_le_bytes([
+                        sent[offset + 9],
+                        sent[offset + 10],
+                        sent[offset + 11],
+                        sent[offset + 12],
+                    ])
+                } else {
+                    0
+                };
+                let mut payload = Vec::new();
+                payload.extend_from_slice(&0x57u16.to_le_bytes());
+                payload.push(0); // result: ok
+                payload.push(1); // one acquired id
+                payload.extend_from_slice(&product_id.to_le_bytes());
+                payload.extend_from_slice(&0u32.to_le_bytes()); // extra value
+                payload.extend_from_slice(&0u32.to_le_bytes()); // new balance
+                let total = (6 + payload.len()) as u32;
+                let mut frame = Vec::new();
+                frame.extend_from_slice(&total.to_le_bytes());
+                frame.extend_from_slice(&0xffffu16.to_le_bytes());
+                frame.extend_from_slice(&payload);
+                replies.push(frame);
+            }
             _ => {}
         }
         offset += len;
