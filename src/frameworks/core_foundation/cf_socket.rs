@@ -116,15 +116,21 @@ fn fake_server_replies(sent: &[u8]) -> Vec<Vec<u8>> {
                 frame.extend_from_slice(&payload);
                 replies.push(frame);
             }
-            // Request 88 (0x58, no body): the app asks for its list of
-            // owned entries. The response (opcode 0x59) is: u8 result
-            // (0 = ok), then a list of `u8 count; count x { u32 id; u8 n;
-            // n x u32 }`. Answer with an empty list.
+            // Request 88 (0x58, no body): the app asks for its list of owned
+            // entries (done on every login, so a purchase has to be reported
+            // here every time or the character locks again). The response
+            // (opcode 0x59) is: u8 result (0 = ok), then
+            // `u8 count; count x { u32 id; u8 n; n x u32 value }`.
+            // The app treats an entry holding the value 0 as "locked
+            // character already bought", so always report it as owned.
             88 => {
                 let mut payload = Vec::new();
                 payload.extend_from_slice(&0x59u16.to_le_bytes());
-                payload.push(0);
-                payload.push(0);
+                payload.push(0); // result: ok
+                payload.push(1); // one owned entry
+                payload.extend_from_slice(&0u32.to_le_bytes()); // entry id
+                payload.push(1); // one value
+                payload.extend_from_slice(&0u32.to_le_bytes()); // value 0
                 let total = (6 + payload.len()) as u32;
                 let mut frame = Vec::new();
                 frame.extend_from_slice(&total.to_le_bytes());
