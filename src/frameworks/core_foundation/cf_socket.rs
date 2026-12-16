@@ -220,6 +220,20 @@ fn fake_server_replies(sent: &[u8]) -> Vec<Vec<u8>> {
                 frame.extend_from_slice(&payload);
                 replies.push(frame);
             }
+            // Request 114 (0x72, one byte body): end of the session. Response
+            // opcode 0x73: u8 result (0 = ok). The app then closes the
+            // connection itself and marks the request as successful.
+            114 => {
+                let mut payload = Vec::new();
+                payload.extend_from_slice(&0x73u16.to_le_bytes());
+                payload.push(0);
+                let total = (6 + payload.len()) as u32;
+                let mut frame = Vec::new();
+                frame.extend_from_slice(&total.to_le_bytes());
+                frame.extend_from_slice(&0xffffu16.to_le_bytes());
+                frame.extend_from_slice(&payload);
+                replies.push(frame);
+            }
             _ => {}
         }
         offset += len;
