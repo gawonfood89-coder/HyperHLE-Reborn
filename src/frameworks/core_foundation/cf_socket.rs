@@ -191,6 +191,20 @@ fn fake_server_replies(sent: &[u8]) -> Vec<Vec<u8>> {
                 frame.extend_from_slice(&payload);
                 replies.push(frame);
             }
+            // Request 76 (0x4c, two byte body). Response opcode 0x4d: u8 result.
+            // Result 0 makes the app simply continue with its next step
+            // (result 1 would carry a data blob, which is not needed here).
+            76 => {
+                let mut payload = Vec::new();
+                payload.extend_from_slice(&0x4du16.to_le_bytes());
+                payload.push(0);
+                let total = (6 + payload.len()) as u32;
+                let mut frame = Vec::new();
+                frame.extend_from_slice(&total.to_le_bytes());
+                frame.extend_from_slice(&0xffffu16.to_le_bytes());
+                frame.extend_from_slice(&payload);
+                replies.push(frame);
+            }
             _ => {}
         }
         offset += len;
