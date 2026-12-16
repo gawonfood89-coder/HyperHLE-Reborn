@@ -129,8 +129,9 @@ fn fake_server_replies(sent: &[u8]) -> Vec<Vec<u8>> {
                 payload.push(0); // result: ok
                 payload.push(1); // one owned entry
                 payload.extend_from_slice(&0u32.to_le_bytes()); // entry id
-                payload.push(1); // one value
-                payload.extend_from_slice(&0u32.to_le_bytes()); // value 0
+                payload.push(2); // two values
+                payload.extend_from_slice(&0u32.to_le_bytes());
+                payload.extend_from_slice(&3u32.to_le_bytes()); // "locked character bought" check
                 let total = (6 + payload.len()) as u32;
                 let mut frame = Vec::new();
                 frame.extend_from_slice(&total.to_le_bytes());
@@ -173,21 +174,14 @@ fn fake_server_replies(sent: &[u8]) -> Vec<Vec<u8>> {
             //   [u32, only when count != 0], u32 new balance.
             // Report the requested product as acquired and keep the balance.
             86 => {
-                let product_id = if len >= 13 {
-                    u32::from_le_bytes([
-                        sent[offset + 9],
-                        sent[offset + 10],
-                        sent[offset + 11],
-                        sent[offset + 12],
-                    ])
-                } else {
-                    0
-                };
+                // The ownership check the locked character uses looks for the
+                // product *type* (3) among the owned values, so report that.
+                let product_type = if len >= 9 { sent[offset + 8] as u32 } else { 3 };
                 let mut payload = Vec::new();
                 payload.extend_from_slice(&0x57u16.to_le_bytes());
                 payload.push(0); // result: ok
-                payload.push(1); // one acquired id
-                payload.extend_from_slice(&product_id.to_le_bytes());
+                payload.push(1); // one acquired value
+                payload.extend_from_slice(&product_type.to_le_bytes());
                 payload.extend_from_slice(&0u32.to_le_bytes()); // extra value
                 payload.extend_from_slice(&0u32.to_le_bytes()); // new balance
                 let total = (6 + payload.len()) as u32;
