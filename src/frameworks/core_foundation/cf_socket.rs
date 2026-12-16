@@ -132,14 +132,28 @@ fn fake_server_replies(sent: &[u8]) -> Vec<Vec<u8>> {
                 frame.extend_from_slice(&payload);
                 replies.push(frame);
             }
-            // Request 82 (0x52, one byte body). Response opcode 0x53:
-            //   u8 result (0 = ok), u8 flag (must be non-zero), u8, u8 count
-            //   followed by `count` entries. Answer with no entries. After this
-            //   the app closes the connection and continues on its own.
+            // Request 82 (0x52, one byte body): product list. Response
+            // opcode 0x53:
+            //   u8 result (0 = ok), u8 flag (must be non-zero), u8 capacity,
+            //   u8 entry count, then the entries:
+            //     u32 type, u8, u8 m + m x u32, u32 k + k bytes, u8 p + p bytes,
+            //     u32, u32 (id/price), u8, u8, u16.
+            // The app looks for an entry of type 3 and then offers to "buy" it
+            // (this is the locked character), so provide one free entry.
             82 => {
                 let mut payload = Vec::new();
                 payload.extend_from_slice(&0x53u16.to_le_bytes());
-                payload.extend_from_slice(&[0, 1, 0, 0]);
+                payload.extend_from_slice(&[0, 1, 1, 1]);
+                payload.extend_from_slice(&3u32.to_le_bytes()); // type
+                payload.push(0); // u8
+                payload.push(0); // m = 0
+                payload.extend_from_slice(&0u32.to_le_bytes()); // k = 0
+                payload.push(0); // p = 0
+                payload.extend_from_slice(&0u32.to_le_bytes()); // +0x24
+                payload.extend_from_slice(&0u32.to_le_bytes()); // +0x28 price/id
+                payload.push(0); // +0x2c
+                payload.push(0); // +0x2d
+                payload.extend_from_slice(&0u16.to_le_bytes()); // +0x2e
                 let total = (6 + payload.len()) as u32;
                 let mut frame = Vec::new();
                 frame.extend_from_slice(&total.to_le_bytes());
