@@ -205,6 +205,21 @@ fn fake_server_replies(sent: &[u8]) -> Vec<Vec<u8>> {
                 frame.extend_from_slice(&payload);
                 replies.push(frame);
             }
+            // Request 110 (0x6e, no body). Response opcode 0x6f: u8 result
+            // (0 = ok), u32 entry count followed by the entries. Send no
+            // entries.
+            110 => {
+                let mut payload = Vec::new();
+                payload.extend_from_slice(&0x6fu16.to_le_bytes());
+                payload.push(0);
+                payload.extend_from_slice(&0u32.to_le_bytes());
+                let total = (6 + payload.len()) as u32;
+                let mut frame = Vec::new();
+                frame.extend_from_slice(&total.to_le_bytes());
+                frame.extend_from_slice(&0xffffu16.to_le_bytes());
+                frame.extend_from_slice(&payload);
+                replies.push(frame);
+            }
             _ => {}
         }
         offset += len;
