@@ -16,7 +16,13 @@ use crate::dyld::{export_c_func, FunctionExports};
 use crate::mem::{ConstVoidPtr, MutPtr, MutVoidPtr, SafeRead};
 use crate::objc::{nil, objc_classes, ClassExports, HostObject};
 use crate::Environment;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+
+/// The offline fake server is only enabled for the apps that need it (set at
+/// app launch); everything else keeps the original behaviour where creating a
+/// socket fails.
+pub static FAKE_SERVER_ENABLED: AtomicBool = AtomicBool::new(false);
 
 pub type CFSocketRef = CFTypeRef;
 pub type CFSocketNativeHandle = i32;
@@ -249,6 +255,27 @@ fn fake_server_replies(sent: &[u8]) -> Vec<Vec<u8>> {
                 frame.extend_from_slice(&payload);
                 replies.push(frame);
             }
+            // Every request seen so far is answered with opcode request + 1,
+            // so treat any other even request the same way: result 0 followed
+            // by zero padding (empty lists, cleared flags). Opcode 180 is the
+            // keep-alive and gets no reply.
+            other if other % 2 == 0 && other != 180 && other < 300 => {
+                log!(
+                    "Fake server: no specific reply for opcode {}, sending a generic result-0 reply (opcode {})",
+                    other,
+                    other + 1
+                );
+                let mut payload = Vec::new();
+                payload.extend_from_slice(&(other + 1).to_le_bytes());
+                payload.push(0); // result: ok
+                payload.extend_from_slice(&[0u8; 48]);
+                let total = (6 + payload.len()) as u32;
+                let mut frame = Vec::new();
+                frame.extend_from_slice(&total.to_le_bytes());
+                frame.extend_from_slice(&0xffffu16.to_le_bytes());
+                frame.extend_from_slice(&payload);
+                replies.push(frame);
+            }
             _ => {}
         }
         offset += len;
@@ -401,6 +428,16 @@ fn CFSocketCreate(
     context: MutPtr<CFSocketContext>,
 ) -> CFSocketRef {
     assert!(allocator == kCFAllocatorDefault || env.mem.read(allocator).is_system_default());
+    if !FAKE_SERVER_ENABLED.load(Ordering::Relaxed) {
+        log!(
+            "CFSocketCreate: family={} type={} protocol={} callbacks={} — stubbed, returning null",
+            protocol_family,
+            socket_type,
+            protocol,
+            callback_types
+        );
+        return nil;
+    }
     log!(
         "CFSocketCreate: family={} type={} protocol={} callbacks={} — offline fake socket",
         protocol_family,
