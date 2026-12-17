@@ -593,6 +593,10 @@ impl Environment {
             std::sync::atomic::Ordering::Relaxed,
         );
         crate::window::FLIP_TOUCH_180.store(options.flip_180, std::sync::atomic::Ordering::Relaxed);
+        crate::frameworks::core_foundation::cf_socket::FAKE_SERVER_ENABLED.store(
+            bundle.bundle_identifier() == "com.nexonmobile.maplelive.free",
+            std::sync::atomic::Ordering::Relaxed,
+        );
         // MapleStory Live (landscape-only): starting from the plist-derived
         // landscape orientation leaves the Android activity in portrait with
         // the picture turned. Starting from PortraitUpsideDown (the "down"
