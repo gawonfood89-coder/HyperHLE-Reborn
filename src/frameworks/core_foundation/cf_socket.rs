@@ -234,11 +234,11 @@ fn fake_server_replies(sent: &[u8]) -> Vec<Vec<u8>> {
                 frame.extend_from_slice(&payload);
                 replies.push(frame);
             }
-            // Requests 4, 6 and 8 form a chain of steps the app runs after
+            // Requests 4, 6, 8 and 10 form a chain of steps the app runs after
             // login (the 64 byte request 4 carries the selected character's
             // data). Each response (opcode request + 1) is just a result
             // byte; 0 makes the app send the next step.
-            4 | 6 | 8 => {
+            4 | 6 | 8 | 10 => {
                 let mut payload = Vec::new();
                 payload.extend_from_slice(&(opcode + 1).to_le_bytes());
                 payload.push(0);
