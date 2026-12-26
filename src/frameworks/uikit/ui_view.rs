@@ -1442,11 +1442,6 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (())addSubview:(id)view {
     if view == nil { return; }
-    if crate::libc::sys::socket::capture_ui_log_allowed() {
-        let child_class: Class = msg![env; view class];
-        let child_name = env.objc.get_class_name(child_class).to_owned();
-        log!("post-reply addSubview: parent={:?} child={:?} class={}", this, view, child_name);
-    }
 
     // Doodle Jump launch cross-promo workaround.
     //
@@ -1989,6 +1984,12 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (id)hitTest:(CGPoint)point withEvent:(id)event {
     let is_inside: bool = msg![env; this pointInside:point withEvent:event];
+    // A view with clipsToBounds cannot be touched outside its own bounds, so
+    // its subviews must not receive touches there either.
+    let clips: bool = env.objc.borrow::<UIViewHostObject>(this).clips_to_bounds;
+    if clips && !is_inside {
+        return nil;
+    }
     let subviews = env.objc.borrow::<UIViewHostObject>(this).subviews.clone();
 
     for subview in subviews.into_iter().rev() {
