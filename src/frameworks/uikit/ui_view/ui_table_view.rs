@@ -96,6 +96,16 @@ pub struct UITableViewHostObject {
     laid_out: bool,
     /// `UITableView.allowsSelectionDuringEditing` (default: false).
     allows_selection_during_editing: bool,
+    /// `UITableView.allowsSelection` (default: true).
+    allows_selection: bool,
+    /// Index path of the row the current touch started on (retained), or
+    /// `nil` when no touch is pressing a row.
+    pressed_path: id,
+    /// Net finger movement, in points, since the current touch began.
+    press_dx: f32,
+    press_dy: f32,
+    /// Index path of the selected row (retained), or `nil`.
+    selected_path: id,
 }
 impl Default for UITableViewHostObject {
     fn default() -> Self {
@@ -115,6 +125,11 @@ impl Default for UITableViewHostObject {
             auto_reloaded: false,
             laid_out: false,
             allows_selection_during_editing: false,
+            allows_selection: true,
+            pressed_path: nil,
+            press_dx: 0.0,
+            press_dy: 0.0,
+            selected_path: nil,
         }
     }
 }
@@ -160,6 +175,99 @@ fn clear_cells(env: &mut crate::Environment, this: id, remove_subviews: bool) {
     for path in paths {
         release(env, path);
     }
+}
+
+/// Finger movement, in points, beyond which a touch is a scroll rather than a
+/// tap on a row (UIScrollView starts dragging after about this distance).
+const TAP_SLOP: f32 = 10.0;
+
+/// Replace the retained "row the finger is pressing" index path.
+fn set_pressed_path(env: &mut crate::Environment, this: id, path: id) {
+    if path != nil {
+        retain(env, path);
+    }
+    let old = std::mem::replace(
+        &mut env.objc.borrow_mut::<UITableViewHostObject>(this).pressed_path,
+        path,
+    );
+    if old != nil {
+        release(env, old);
+    }
+}
+
+/// Replace the retained selected-row index path.
+fn set_selected_path(env: &mut crate::Environment, this: id, path: id) {
+    if path != nil {
+        retain(env, path);
+    }
+    let old = std::mem::replace(
+        &mut env.objc.borrow_mut::<UITableViewHostObject>(this).selected_path,
+        path,
+    );
+    if old != nil {
+        release(env, old);
+    }
+}
+
+/// The index path of the laid-out row containing `point` (in the table's own
+/// coordinate space, i.e. including the scroll offset), or `nil`. The path is
+/// owned by the table's cell list; retain it to keep it.
+fn row_path_at_point(env: &mut crate::Environment, this: id, point: CGPoint) -> id {
+    let (cells, paths) = {
+        let host = env.objc.borrow::<UITableViewHostObject>(this);
+        (host.cells.clone(), host.cell_index_paths.clone())
+    };
+    for (cell, path) in cells.into_iter().zip(paths) {
+        let frame: CGRect = msg![env; cell frame];
+        if point.x >= frame.origin.x
+            && point.x < frame.origin.x + frame.size.width
+            && point.y >= frame.origin.y
+            && point.y < frame.origin.y + frame.size.height
+        {
+            return path;
+        }
+    }
+    nil
+}
+
+fn delegate_responds(env: &mut crate::Environment, delegate: id, selector: &str) -> bool {
+    if delegate == nil {
+        return false;
+    }
+    match env.objc.lookup_selector(selector) {
+        Some(sel) => msg![env; delegate respondsToSelector:sel],
+        None => false,
+    }
+}
+
+/// A tap on a row: ask the delegate whether to select it
+/// (`-tableView:willSelectRowAtIndexPath:`, which may substitute another row
+/// or return `nil` to refuse), remember the selection and tell the delegate
+/// (`-tableView:didSelectRowAtIndexPath:`), like UIKit does when a touch
+/// ends on a row without having scrolled.
+/// <https://developer.apple.com/documentation/uikit/uitableviewdelegate>
+fn select_row_after_tap(env: &mut crate::Environment, this: id, path: id) {
+    let (allows_selection, delegate) = {
+        let host = env.objc.borrow::<UITableViewHostObject>(this);
+        (host.allows_selection, host.table_delegate)
+    };
+    if !allows_selection {
+        return;
+    }
+    // The delegate may call -reloadData, which frees the table's own copy of
+    // the path, so hold on to it for the duration of the callbacks.
+    retain(env, path);
+    let mut chosen = path;
+    if delegate_responds(env, delegate, "tableView:willSelectRowAtIndexPath:") {
+        chosen = msg![env; delegate tableView:this willSelectRowAtIndexPath:path];
+    }
+    if chosen != nil {
+        set_selected_path(env, this, chosen);
+        if delegate_responds(env, delegate, "tableView:didSelectRowAtIndexPath:") {
+            () = msg![env; delegate tableView:this didSelectRowAtIndexPath:chosen];
+        }
+    }
+    release(env, path);
 }
 
 fn make_rect(x: f32, y: f32, w: f32, h: f32) -> CGRect {
@@ -592,6 +700,8 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (())dealloc {
     clear_cells(env, this, false);
+    set_selected_path(env, this, nil);
+    set_pressed_path(env, this, nil);
     let header = env.objc.borrow::<UITableViewHostObject>(this).table_header_view;
     let footer = env.objc.borrow::<UITableViewHostObject>(this).table_footer_view;
     let separator_color = env.objc.borrow::<UITableViewHostObject>(this).separator_color;
@@ -599,6 +709,61 @@ pub const CLASSES: ClassExports = objc_classes! {
     if footer != nil { release(env, footer); }
     if separator_color != nil { release(env, separator_color); }
     msg_super![env; this dealloc]
+}
+
+// MARK: - Row selection by touch
+
+- (())touchesBegan:(id)touches withEvent:(id)event {
+    let touch: id = msg![env; touches anyObject];
+    if touch != nil {
+        let point: CGPoint = msg![env; touch locationInView:this];
+        let path = row_path_at_point(env, this, point);
+        set_pressed_path(env, this, path);
+        let host = env.objc.borrow_mut::<UITableViewHostObject>(this);
+        host.press_dx = 0.0;
+        host.press_dy = 0.0;
+    }
+    () = msg_super![env; this touchesBegan:touches withEvent:event];
+}
+
+- (())touchesMoved:(id)touches withEvent:(id)event {
+    let touch: id = msg![env; touches anyObject];
+    if touch != nil {
+        // Both locations are converted with the current scroll offset, so the
+        // difference is the finger's own movement even while the table scrolls.
+        let previous: CGPoint = msg![env; touch previousLocationInView:this];
+        let current: CGPoint = msg![env; touch locationInView:this];
+        let host = env.objc.borrow_mut::<UITableViewHostObject>(this);
+        host.press_dx += current.x - previous.x;
+        host.press_dy += current.y - previous.y;
+    }
+    () = msg_super![env; this touchesMoved:touches withEvent:event];
+}
+
+- (())touchesEnded:(id)touches withEvent:(id)event {
+    // Take the pressed row first: the superclass callback or the delegate may
+    // reload the table.
+    let (pressed, dx, dy) = {
+        let host = env.objc.borrow::<UITableViewHostObject>(this);
+        (host.pressed_path, host.press_dx, host.press_dy)
+    };
+    let tapped = if pressed != nil && (dx * dx + dy * dy).sqrt() <= TAP_SLOP {
+        retain(env, pressed);
+        pressed
+    } else {
+        nil
+    };
+    set_pressed_path(env, this, nil);
+    () = msg_super![env; this touchesEnded:touches withEvent:event];
+    if tapped != nil {
+        select_row_after_tap(env, this, tapped);
+        release(env, tapped);
+    }
+}
+
+- (())touchesCancelled:(id)touches withEvent:(id)event {
+    set_pressed_path(env, this, nil);
+    () = msg_super![env; this touchesCancelled:touches withEvent:event];
 }
 
 - (id)visibleCells {
@@ -637,8 +802,11 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())reloadData {
-    // Drop existing cells before recreating them.
+    // Drop existing cells before recreating them. Like UIKit, reloading also
+    // clears the selection.
     clear_cells(env, this, true);
+    set_selected_path(env, this, nil);
+    set_pressed_path(env, this, nil);
 
     let data_source = env.objc.borrow::<UITableViewHostObject>(this).data_source;
     if data_source == nil {
@@ -791,15 +959,31 @@ pub const CLASSES: ClassExports = objc_classes! {
     }
     nil
 }
-- (id)indexPathForSelectedRow { nil }
+- (id)indexPathForSelectedRow {
+    env.objc.borrow::<UITableViewHostObject>(this).selected_path
+}
 - (id)indexPathsForSelectedRows { nil }
-- (())selectRowAtIndexPath:(id)_path animated:(bool)_animated scrollPosition:(i32)_pos {}
-- (())deselectRowAtIndexPath:(id)_path animated:(bool)_animated {}
+- (())selectRowAtIndexPath:(id)path animated:(bool)_animated scrollPosition:(i32)_pos {
+    set_selected_path(env, this, path);
+}
+- (())deselectRowAtIndexPath:(id)path animated:(bool)_animated {
+    let selected = env.objc.borrow::<UITableViewHostObject>(this).selected_path;
+    if path != nil && selected != nil {
+        let equal: bool = msg![env; path isEqual:selected];
+        if equal {
+            set_selected_path(env, this, nil);
+        }
+    }
+}
 - (())scrollToRowAtIndexPath:(id)_path atScrollPosition:(i32)_pos animated:(bool)_animated {}
 - (())setEditing:(bool)_editing animated:(bool)_animated {}
 - (bool)isEditing { false }
-- (())setAllowsSelection:(bool)_allows {}
-- (bool)allowsSelection { true }
+- (())setAllowsSelection:(bool)allows {
+    env.objc.borrow_mut::<UITableViewHostObject>(this).allows_selection = allows;
+}
+- (bool)allowsSelection {
+    env.objc.borrow::<UITableViewHostObject>(this).allows_selection
+}
 - (())setAllowsSelectionDuringEditing:(bool)allows {
     env.objc
         .borrow_mut::<UITableViewHostObject>(this)
