@@ -1634,6 +1634,7 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (())removeFromSuperview {
+    cover_diag(env, this, "removeFromSuperview", 0);
     let &mut UIViewHostObject { ref mut superview, layer: this_layer, .. } = env.objc.borrow_mut(this);
     let superview = std::mem::take(superview);
     if superview == nil { return; }
@@ -1702,6 +1703,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg![env; layer isHidden]
 }
 - (())setHidden:(bool)hidden {
+    cover_diag(env, this, "setHidden", hidden as i64);
     let layer = env.objc.borrow::<UIViewHostObject>(this).layer;
     msg![env; layer setHidden:hidden]
 }
@@ -1739,6 +1741,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg![env; layer opacity]
 }
 - (())setAlpha:(CGFloat)alpha {
+    cover_diag(env, this, "setAlpha", 0);
     let layer = env.objc.borrow::<UIViewHostObject>(this).layer;
     msg![env; layer setOpacity:alpha]
 }
@@ -1875,6 +1878,7 @@ pub const CLASSES: ClassExports = objc_classes! {
     msg![env; layer position]
 }
 - (())setCenter:(CGPoint)center {
+    cover_diag(env, this, "setCenter", 0);
     let layer = env.objc.borrow::<UIViewHostObject>(this).layer;
     msg![env; layer setPosition:center]
 }
@@ -1984,12 +1988,6 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 - (id)hitTest:(CGPoint)point withEvent:(id)event {
     let is_inside: bool = msg![env; this pointInside:point withEvent:event];
-    // A view with clipsToBounds cannot be touched outside its own bounds, so
-    // its subviews must not receive touches there either.
-    let clips: bool = env.objc.borrow::<UIViewHostObject>(this).clips_to_bounds;
-    if clips && !is_inside {
-        return nil;
-    }
     let subviews = env.objc.borrow::<UIViewHostObject>(this).subviews.clone();
 
     for subview in subviews.into_iter().rev() {
@@ -2258,5 +2256,15 @@ mod autoresize_tests {
             autoresize_axis(5.0, 10.0, 20.0, 40.0, (false, false, false)),
             (5.0, 10.0)
         );
+    }
+}
+
+/// Diagnostic: logs calls that change the main-menu cover view, so we can see
+/// whether the game hides or removes it when a shop/inventory screen opens.
+fn cover_diag(env: &mut Environment, this: id, what: &str, arg: i64) {
+    let class: crate::objc::Class = msg![env; this class];
+    let name = env.objc.get_class_name(class).to_owned();
+    if name == "MainMenuCoverView" {
+        log!("COVER-DIAG {} on {:?} arg={}", what, this, arg);
     }
 }
