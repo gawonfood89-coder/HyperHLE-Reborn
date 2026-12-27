@@ -1709,7 +1709,13 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 - (bool)clipsToBounds { env.objc.borrow::<UIViewHostObject>(this).clips_to_bounds }
-- (())setClipsToBounds:(bool)clips { env.objc.borrow_mut::<UIViewHostObject>(this).clips_to_bounds = clips; }
+- (())setClipsToBounds:(bool)clips {
+    let host_object = env.objc.borrow_mut::<UIViewHostObject>(this);
+    host_object.clips_to_bounds = clips;
+    let layer = host_object.layer;
+    // The compositor only sees layers, so the flag has to be mirrored there.
+    () = msg![env; layer setMasksToBounds:clips];
+}
 
 - (())setStyle:(u32)_style { }
 - (id)context { nil }
