@@ -10,94 +10,109 @@ use crate::frameworks::core_graphics::cg_bitmap_context::{
     CGBitmapContextCreate, CGBitmapContextCreateImage,
 };
 use crate::frameworks::core_graphics::cg_context::{
-    CGContextRef, CGContextRelease, CGContextRetain,
+    CGContextRef, CGContextRelease, CGContextRetain, CGContextScaleCTM, CGContextTranslateCTM,
 };
-use crate::frameworks::core_graphics::{CGFloat, CGRect, CGSize};
+use crate::frameworks::core_graphics::cg_image::{
+    kCGImageAlphaNoneSkipFirst, kCGImageAlphaPremultipliedFirst, kCGImageByteOrder32Little,
+    CGImageRelease,
+};
+use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::mem::MutVoidPtr;
 use crate::objc::{id, msg_class, nil};
-use crate::Environment;
+use crate::{Environment, ThreadId};
+use std::collections::HashMap;
 
 #[derive(Default)]
 pub(super) struct State {
-    pub(super) context_stack: Vec<CGContextRef>,
+    context_stacks: HashMap<ThreadId, Vec<(CGContextRef, Option<CGFloat>)>>,
 }
 
 // MARK: - Context stack
 
 pub fn UIGraphicsPushContext(env: &mut Environment, context: CGContextRef) {
+    push_context(env, context, None);
+}
+
+fn push_context(env: &mut Environment, context: CGContextRef, image_scale: Option<CGFloat>) {
     CGContextRetain(env, context);
     env.framework_state
         .uikit
         .ui_graphics
-        .context_stack
-        .push(context);
+        .context_stacks
+        .entry(env.current_thread)
+        .or_default()
+        .push((context, image_scale));
 }
 
 pub fn UIGraphicsPopContext(env: &mut Environment) {
-    if let Some(context) = env.framework_state.uikit.ui_graphics.context_stack.pop() {
+    let stacks = &mut env.framework_state.uikit.ui_graphics.context_stacks;
+    let Some(stack) = stacks.get_mut(&env.current_thread) else {
+        return;
+    };
+    let entry = stack.pop();
+    if stack.is_empty() {
+        stacks.remove(&env.current_thread);
+    }
+    if let Some((context, _)) = entry {
         CGContextRelease(env, context);
-    } else {
-        log!("Warning: UIGraphicsPopContext called on empty stack");
     }
 }
 
-pub fn UIGraphicsGetCurrentContext(env: &mut Environment) -> CGContextRef {
+fn current_context(env: &Environment) -> Option<(CGContextRef, Option<CGFloat>)> {
     env.framework_state
         .uikit
         .ui_graphics
-        .context_stack
+        .context_stacks
+        .get(&env.current_thread)?
         .last()
         .copied()
-        .unwrap_or(nil)
+}
+
+pub fn UIGraphicsGetCurrentContext(env: &mut Environment) -> CGContextRef {
+    current_context(env).map_or(nil, |(context, _)| context)
 }
 
 // MARK: - Image context
 
-/// Begin an offscreen bitmap context sized `size` at `scale`.
-/// Pass `scale` = 0.0 to use the main screen scale (we treat that as 1.0).
-/// `opaque` = true omits the alpha channel (we always use RGBA for simplicity).
+/// https://developer.apple.com/documentation/uikit/uigraphicsbeginimagecontextwithoptions(_:_:_:)
 fn UIGraphicsBeginImageContextWithOptions(
     env: &mut Environment,
     size: CGSize,
-    _opaque: bool,
+    opaque: bool,
     scale: CGFloat,
 ) {
-    let effective_scale = if scale == 0.0 { 1.0 } else { scale };
-    let width = (size.width * effective_scale).ceil() as u32;
-    let height = (size.height * effective_scale).ceil() as u32;
-
-    if width == 0 || height == 0 {
-        log!(
-            "Warning: UIGraphicsBeginImageContextWithOptions: zero size ({}, {}), skipping",
-            width,
-            height
-        );
-        return;
+    let scale = if scale == 0.0 {
+        super::ui_screen::screen_scale(env)
+    } else {
+        scale
+    };
+    let width = (size.width * scale).ceil() as u32;
+    let height = (size.height * scale).ceil() as u32;
+    let alpha = if opaque {
+        kCGImageAlphaNoneSkipFirst
+    } else {
+        kCGImageAlphaPremultipliedFirst
+    };
+    let context = match width.checked_mul(4) {
+        Some(stride) if width > 0 && height > 0 && stride.checked_mul(height).is_some() => {
+            CGBitmapContextCreate(
+                env,
+                MutVoidPtr::null(),
+                width,
+                height,
+                8,
+                stride,
+                nil,
+                kCGImageByteOrder32Little | alpha,
+            )
+        }
+        _ => nil,
+    };
+    if !context.is_null() {
+        CGContextTranslateCTM(env, context, 0.0, height as CGFloat);
+        CGContextScaleCTM(env, context, scale, -scale);
     }
-
-    let bytes_per_row = width * 4;
-    let data: MutVoidPtr = env.mem.alloc(bytes_per_row * height).cast();
-
-    // kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big = 0x00020008
-    let context = CGBitmapContextCreate(
-        env,
-        data,
-        width as _,
-        height as _,
-        8,
-        bytes_per_row as _,
-        nil, // device RGB
-        0x0002_0008,
-    );
-
-    if context.is_null() {
-        log!("Warning: UIGraphicsBeginImageContextWithOptions: failed to create context");
-        return;
-    }
-
-    UIGraphicsPushContext(env, context);
-    // CGBitmapContextCreate returns a +1 ref; we transferred ownership to the
-    // stack via push (which also retains), so release the creation ref.
+    push_context(env, context, Some(scale));
     CGContextRelease(env, context);
 }
 
@@ -105,35 +120,25 @@ fn UIGraphicsBeginImageContext(env: &mut Environment, size: CGSize) {
     UIGraphicsBeginImageContextWithOptions(env, size, false, 1.0);
 }
 
-/// Snapshot the current image context as a UIImage, then pop it.
+/// Snapshot the current image context as a UIImage.
 fn UIGraphicsGetImageFromCurrentImageContext(env: &mut Environment) -> id {
-    let context = UIGraphicsGetCurrentContext(env);
+    let Some((context, Some(scale))) = current_context(env) else {
+        return nil;
+    };
     if context.is_null() {
-        log!("Warning: UIGraphicsGetImageFromCurrentImageContext: no current context");
         return nil;
     }
     let cg_image = CGBitmapContextCreateImage(env, context);
-    if cg_image.is_null() {
-        log!("Warning: UIGraphicsGetImageFromCurrentImageContext: failed to create CGImage");
-        return nil;
-    }
-    let ui_image: id = msg_class![env; UIImage imageWithCGImage:cg_image];
-    crate::frameworks::core_graphics::cg_image::CGImageRelease(env, cg_image);
+    let ui_image: id =
+        msg_class![env; UIImage imageWithCGImage:cg_image scale:scale orientation:0i32];
+    CGImageRelease(env, cg_image);
     ui_image
 }
 
 fn UIGraphicsEndImageContext(env: &mut Environment) {
-    if env
-        .framework_state
-        .uikit
-        .ui_graphics
-        .context_stack
-        .is_empty()
-    {
-        log!("Warning: UIGraphicsEndImageContext called on empty stack");
-        return;
+    if matches!(current_context(env), Some((_, Some(_)))) {
+        UIGraphicsPopContext(env);
     }
-    UIGraphicsPopContext(env);
 }
 
 // MARK: - PDF context (stub)
@@ -175,7 +180,7 @@ fn UIGraphicsBeginPDFPageWithInfo(
 
 fn UIGraphicsGetPDFContextBounds(_env: &mut Environment) -> CGRect {
     CGRect {
-        origin: crate::frameworks::core_graphics::CGPoint { x: 0.0, y: 0.0 },
+        origin: CGPoint { x: 0.0, y: 0.0 },
         size: CGSize {
             width: 0.0,
             height: 0.0,
@@ -208,7 +213,40 @@ fn UIRectFrame(env: &mut Environment, rect: CGRect) {
     if ctx.is_null() {
         return;
     }
-    crate::frameworks::core_graphics::cg_context::CGContextClearRect(env, ctx, rect);
+    // Only a 1-point border *inside* `rect`, painted with the current fill
+    // colour. The interior must stay untouched: callers frame content they
+    // have already drawn (e.g. a label subclass calling this after
+    // [super drawRect:]).
+    for edge in frame_edges(rect) {
+        crate::frameworks::core_graphics::cg_context::CGContextFillRect(env, ctx, edge);
+    }
+}
+
+/// Top, bottom, left and right 1-point bands of `rect`, without overlap (so
+/// translucent colours aren't blended twice in the corners).
+fn frame_edges(rect: CGRect) -> impl Iterator<Item = CGRect> {
+    let CGRect { origin, size } = rect;
+    let (x, y, w, h) = (origin.x, origin.y, size.width, size.height);
+    let line_w = w.min(1.0);
+    let line_h = h.min(1.0);
+    let side_h = (h - 2.0 * line_h).max(0.0);
+    [
+        (x, y, w, line_h),
+        (x, y + h - line_h, w, if h > line_h { line_h } else { 0.0 }),
+        (x, y + line_h, line_w, side_h),
+        (
+            x + w - line_w,
+            y + line_h,
+            if w > line_w { line_w } else { 0.0 },
+            side_h,
+        ),
+    ]
+    .into_iter()
+    .filter(|&(_, _, width, height)| width > 0.0 && height > 0.0)
+    .map(|(x, y, width, height)| CGRect {
+        origin: CGPoint { x, y },
+        size: CGSize { width, height },
+    })
 }
 
 fn UIRectClip(env: &mut Environment, rect: CGRect) {
