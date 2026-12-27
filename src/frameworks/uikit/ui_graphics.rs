@@ -18,7 +18,7 @@ use crate::frameworks::core_graphics::cg_image::{
 };
 use crate::frameworks::core_graphics::{CGFloat, CGPoint, CGRect, CGSize};
 use crate::mem::MutVoidPtr;
-use crate::objc::{id, msg_class, nil};
+use crate::objc::{id, msg, msg_class, nil};
 use crate::{Environment, ThreadId};
 use std::collections::HashMap;
 
@@ -82,7 +82,8 @@ fn UIGraphicsBeginImageContextWithOptions(
     scale: CGFloat,
 ) {
     let scale = if scale == 0.0 {
-        super::ui_screen::screen_scale(env)
+        let screen: id = msg_class![env; UIScreen mainScreen];
+        msg![env; screen scale]
     } else {
         scale
     };
