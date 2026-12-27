@@ -51,6 +51,8 @@ pub(crate) struct CALayerHostObject {
     pub(super) superlayer: id,
     pub(super) bounds: CGRect,
     pub(super) position: CGPoint,
+    /// `masksToBounds`: clip this layer and its sublayers to its bounds.
+    pub(super) masks_to_bounds: bool,
     pub(super) z_position: CGFloat, // <-- ДОБАВЛЕНО СВОЙСТВО Z-POSITION
     pub(super) anchor_point: CGPoint,
     pub(super) affine_transform: CGAffineTransform,
@@ -464,6 +466,7 @@ pub const CLASSES: ClassExports = objc_classes! {
             size: CGSize { width: 0.0, height: 0.0 }
         },
         position: CGPoint { x: 0.0, y: 0.0 },
+        masks_to_bounds: false,
         z_position: 0.0, // <-- ИНИЦИАЛИЗАЦИЯ Z-POSITION
         anchor_point: CGPoint { x: 0.5, y: 0.5 },
         affine_transform: CGAffineTransformIdentity,
@@ -706,6 +709,9 @@ pub const CLASSES: ClassExports = objc_classes! {
 }
 
 // --- ДОБАВЛЕНЫ МЕТОДЫ ДЛЯ Z-POSITION ---
+- (bool)masksToBounds { env.objc.borrow::<CALayerHostObject>(this).masks_to_bounds }
+- (())setMasksToBounds:(bool)masks { env.objc.borrow_mut::<CALayerHostObject>(this).masks_to_bounds = masks; }
+
 - (CGFloat)zPosition { env.objc.borrow::<CALayerHostObject>(this).z_position }
 
 - (CGFloat)contentsScale {

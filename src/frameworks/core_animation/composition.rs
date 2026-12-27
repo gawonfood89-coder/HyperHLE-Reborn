@@ -786,6 +786,12 @@ pub fn recomposite_if_necessary(env: &mut Environment, force: bool) -> Option<In
                 root_layer,
                 cumulative_transform,
                 opacity,
+                None,
+                (
+                    fb_width as f32 / screen_bounds.size.width,
+                    fb_height as f32 / screen_bounds.size.height,
+                    fb_height as GLint,
+                ),
             );
         }
     }
@@ -797,6 +803,7 @@ pub fn recomposite_if_necessary(env: &mut Environment, force: bool) -> Option<In
     // Clean up some GL state
     unsafe {
         gles.Viewport(0, 0, fb_width as _, fb_height as _);
+        gles.Disable(gles11::SCISSOR_TEST);
         gles.Color4f(1.0, 1.0, 1.0, 1.0);
         gles.Disable(gles11::BLEND);
         gles.MatrixMode(gles11::PROJECTION);
@@ -881,6 +888,10 @@ unsafe fn composite_layer_recursive(
     layer: id,
     cumulative_transform: Matrix<4>,
     opacity: CGFloat,
+    // Scissor box inherited from clipping ancestors, in framebuffer pixels.
+    clip: Option<ClipBox>,
+    // Screen-point to pixel scale (x, y) and framebuffer height.
+    target: (f32, f32, GLint),
 ) {
     // TODO: this can't handle zPosition among other things, but it is not
     //       supported yet :)
@@ -917,7 +928,15 @@ unsafe fn composite_layer_recursive(
         // Skip GL work for transparent subtrees, but still advance child
         // animations and deliver their start/stop callbacks on time.
         for child in host_obj.sublayers {
-            composite_layer_recursive(env, animation_state, child, cumulative_transform, opacity);
+            composite_layer_recursive(
+                env,
+                animation_state,
+                child,
+                cumulative_transform,
+                opacity,
+                clip,
+                target,
+            );
         }
         return;
     }
@@ -944,6 +963,28 @@ unsafe fn composite_layer_recursive(
 
         cumulative_transform
     };
+
+    // A clipping layer restricts itself and all of its descendants.
+    let clip = if host_obj.masks_to_bounds {
+        let CGRect { origin, size } = host_obj.bounds;
+        let matrix = Matrix::<4>::from(&Matrix::scale_2d(size.width, size.height))
+            .multiply(&Matrix::translate_3d(origin.x, origin.y, 0.0))
+            .multiply(&cumulative_transform);
+        let corners = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]].map(|[x, y]| {
+            let [x, y, _, _] = matrix.transform([x, y, 0.0, 1.0]);
+            (x, y)
+        });
+        Some(intersect_clip(clip, clip_box(corners, target)))
+    } else {
+        clip
+    };
+    match clip {
+        Some([left, bottom, right, top]) => {
+            gles.Enable(gles11::SCISSOR_TEST);
+            gles.Scissor(left, bottom, right - left, top - bottom);
+        }
+        None => gles.Disable(gles11::SCISSOR_TEST),
+    }
 
     // Draw background color, if any
     let have_background = if let Some(background_color) = host_obj.background_color {
@@ -1319,8 +1360,46 @@ unsafe fn composite_layer_recursive(
             child_layer,
             cumulative_transform,
             opacity,
+            clip,
+            target,
         )
     }
+}
+
+/// `[left, bottom, right, top]` in framebuffer pixels (OpenGL origin).
+type ClipBox = [GLint; 4];
+
+/// Axis-aligned pixel box of a layer's corners, given in screen points with a
+/// top-left origin. Exact for the 90° rotations used by landscape apps.
+fn clip_box(corners: [(f32, f32); 4], target: (f32, f32, GLint)) -> ClipBox {
+    let (scale_x, scale_y, fb_height) = target;
+    let (mut min_x, mut min_y) = (f32::INFINITY, f32::INFINITY);
+    let (mut max_x, mut max_y) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
+    for (x, y) in corners {
+        min_x = min_x.min(x);
+        min_y = min_y.min(y);
+        max_x = max_x.max(x);
+        max_y = max_y.max(y);
+    }
+    // Rounding absorbs float error from rotation matrices.
+    [
+        (min_x * scale_x).round() as GLint,
+        fb_height - (max_y * scale_y).round() as GLint,
+        (max_x * scale_x).round() as GLint,
+        fb_height - (min_y * scale_y).round() as GLint,
+    ]
+}
+
+fn intersect_clip(parent: Option<ClipBox>, child: ClipBox) -> ClipBox {
+    let [mut left, mut bottom, mut right, mut top] = child;
+    if let Some(p) = parent {
+        left = left.max(p[0]);
+        bottom = bottom.max(p[1]);
+        right = right.min(p[2]);
+        top = top.min(p[3]);
+    }
+    // glScissor rejects negative sizes.
+    [left, bottom, right.max(left), top.max(bottom)]
 }
 
 const FLOATS_PER_POINT: usize = 2;
