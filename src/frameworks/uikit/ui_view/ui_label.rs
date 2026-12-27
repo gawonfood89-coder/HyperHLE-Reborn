@@ -384,7 +384,8 @@ pub const CLASSES: ClassExports = objc_classes! {
     } = env.objc.borrow_mut(this);
 
     if text == nil || font == nil { return; }
-    let Some((r, g, b, a)) = ui_color::try_get_rgba(&env.objc, text_color) else { return; };
+    if text_color == nil { return; }
+    let (r, g, b, a) = ui_color::get_rgba(&env.objc, text_color);
 
     let len: NSUInteger = msg![env; text length];
     if len == 0 { return; }
@@ -404,13 +405,8 @@ pub const CLASSES: ClassExports = objc_classes! {
         font
     };
 
-    let fitted_line = single_line.then(|| {
-        let text = to_rust_string(env, text);
-        ui_font::fit_single_line(env, font, &text, bounds.size.width, line_break_mode)
-            .into_owned()
-    });
-    let calculated_size: CGSize = if let Some(ref line) = fitted_line {
-        ui_font::size_with_font(env, font, line, None)
+    let calculated_size: CGSize = if single_line {
+        msg![env; text sizeWithFont:font]
     } else {
         msg![env; text sizeWithFont:font
               constrainedToSize:(bounds.size)
@@ -428,17 +424,6 @@ pub const CLASSES: ClassExports = objc_classes! {
         size: CGSize { width: bounds.size.width, height: calculated_size.height },
     };
 
-    let x_offset = match text_alignment {
-        UITextAlignmentLeft => 0.0,
-        UITextAlignmentCenter => 0.5,
-        UITextAlignmentRight => 1.0,
-        _ => 0.0,
-    };
-    let base_point = CGPoint {
-        x: base_rect.origin.x + x_offset * (bounds.size.width - calculated_size.width),
-        y: base_rect.origin.y,
-    };
-
     // The text colours set below must not leak into the context: subclasses
     // keep drawing after [super drawRect:] with the state they had before.
     CGContextSaveGState(env, context);
@@ -448,13 +433,10 @@ pub const CLASSES: ClassExports = objc_classes! {
     // text on top. The shadow pass uses the same line-break/alignment
     // policy as the foreground pass so multi-line labels stay aligned.
     // See: https://developer.apple.com/documentation/uikit/uilabel/1620539-shadowcolor
-    if let Some((sr, sg, sb, sa)) = ui_color::try_get_rgba(&env.objc, shadow_color) {
+    if shadow_color != nil {
+        let (sr, sg, sb, sa) = ui_color::get_rgba(&env.objc, shadow_color);
         CGContextSetRGBFillColor(env, context, sr, sg, sb, sa);
 
-        let shadow_point = CGPoint {
-            x: base_point.x + shadow_offset.width,
-            y: base_point.y + shadow_offset.height,
-        };
         let shadow_rect = CGRect {
             origin: CGPoint {
                 x: base_rect.origin.x + shadow_offset.width,
@@ -463,27 +445,19 @@ pub const CLASSES: ClassExports = objc_classes! {
             size: base_rect.size,
         };
 
-        if let Some(ref line) = fitted_line {
-            ui_font::draw_at_point(env, font, line, shadow_point, None);
-        } else {
-            let _size: CGSize = msg![env; text drawInRect:shadow_rect
-                             withFont:font
-                        lineBreakMode:line_break_mode
-                            alignment:text_alignment];
-        }
+        let _size: CGSize = msg![env; text drawInRect:shadow_rect
+                         withFont:font
+                    lineBreakMode:line_break_mode
+                        alignment:text_alignment];
     }
 
     // Pass 2 — foreground text in the label's textColor.
     CGContextSetRGBFillColor(env, context, r, g, b, a);
 
-    if let Some(ref line) = fitted_line {
-        ui_font::draw_at_point(env, font, line, base_point, None);
-    } else {
-        let _size: CGSize = msg![env; text drawInRect:base_rect
-                         withFont:font
-                    lineBreakMode:line_break_mode
-                        alignment:text_alignment];
-    }
+    let _size: CGSize = msg![env; text drawInRect:base_rect
+                     withFont:font
+                lineBreakMode:line_break_mode
+                    alignment:text_alignment];
 
     CGContextRestoreGState(env, context);
 }
