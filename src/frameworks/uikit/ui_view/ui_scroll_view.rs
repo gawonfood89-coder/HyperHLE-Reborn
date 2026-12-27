@@ -103,6 +103,13 @@ pub const CLASSES: ClassExports = objc_classes! {
 
 // MARK: - Delegate
 
+// Unlike a plain UIView, a scroll view (and so UITableView) clips by default.
+- (id)initWithFrame:(CGRect)frame {
+    let this: id = msg_super![env; this initWithFrame:frame];
+    () = msg![env; this setClipsToBounds:true];
+    this
+}
+
 - (id)delegate {
     env.objc.borrow::<UIScrollViewHostObject>(this).delegate
 }
