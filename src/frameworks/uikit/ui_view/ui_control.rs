@@ -20,7 +20,7 @@ use crate::frameworks::foundation::{NSInteger, NSUInteger};
 use crate::frameworks::uikit::ui_application;
 use crate::objc::{
     id, impl_HostObject_with_superclass, msg, msg_class, msg_send, msg_super, nil, objc_classes,
-    release, retain, ClassExports, NSZonePtr, SEL,
+    release, retain, ClassExports, NSZonePtr, ObjC, SEL,
 };
 use crate::Environment;
 
@@ -100,6 +100,35 @@ fn send_actions(env: &mut Environment, this: id, event: id, control_event: UICon
     let application: id = msg_class![env; UIApplication sharedApplication];
     for (target, action) in action_targets {
         () = msg![env; application sendAction:action to:target from:this forEvent:event];
+        zenonia2_show_system_sub_view(env, target, action);
+    }
+}
+
+/// Zenonia 2 workaround: the in-game System tab only forwards an "OK" key to
+/// the game engine, which is expected to call back and add the sub view. That
+/// callback doesn't happen here, so call it directly. The game's loaders do
+/// nothing if the view is already shown, so this is harmless if it ever does.
+fn zenonia2_show_system_sub_view(env: &mut Environment, target: id, action: SEL) {
+    if target == nil {
+        return;
+    }
+    let action = action.as_str(&env.mem);
+    if !matches!(
+        action,
+        "touchUpInsideOption:" | "touchUpInsideHelp:" | "touchUpInsideMainMenu:"
+    ) {
+        return;
+    }
+    let action = action.to_owned();
+    let class = ObjC::read_isa(target, &env.mem);
+    if env.objc.get_class_name(class) != "SystemUIController" {
+        return;
+    }
+    log!("Zenonia 2: showing the System sub view for {}", action);
+    match action.as_str() {
+        "touchUpInsideOption:" => () = msg![env; target loadOptionView],
+        "touchUpInsideHelp:" => () = msg![env; target loadHelpView],
+        _ => () = msg![env; target loadMainMenuView],
     }
 }
 
@@ -328,6 +357,13 @@ forControlEvents:(UIControlEvents)events {
 - (())sendAction:(SEL)action
               to:(id)target
         forEvent:(id)event { // UIEvent*
+    // A NULL action (e.g. a `UIBarButtonItem` with no action set) is a
+    // no-op: there is nothing to send, and reading the name of a null
+    // SEL would fault on the unmapped guest null page.
+    if action.is_null() {
+        log_dbg!("UIControl::sendAction: NULL action, nothing to send.");
+        return;
+    }
     let sel_str = action.as_str(&env.mem);
     let colon_count = sel_str.bytes().filter(|&b| b == b':').count();
     match colon_count {
